@@ -138,6 +138,44 @@ func _draw() -> void:
 				Vector2(c.x - r * 0.48, c.y + r * 0.78),
 			])
 			draw_colored_polygon(tri, col)
+		"style":
+			# Royal crown icon for Sheru Bhai outfits/shades/sneakers customization
+			var crown := PackedVector2Array([
+				Vector2(c.x - r * 0.88, c.y + r * 0.56),
+				Vector2(c.x - r * 0.96, c.y - r * 0.34),
+				Vector2(c.x - r * 0.42, c.y + r * 0.08),
+				Vector2(c.x, c.y - r * 0.72),
+				Vector2(c.x + r * 0.42, c.y + r * 0.08),
+				Vector2(c.x + r * 0.96, c.y - r * 0.34),
+				Vector2(c.x + r * 0.88, c.y + r * 0.56),
+			])
+			draw_colored_polygon(crown, col)
+			draw_rect(Rect2(c.x - r * 0.88, c.y + r * 0.50, r * 1.76, r * 0.24), col.lightened(0.22), true)
+			draw_circle(Vector2(c.x, c.y - r * 0.74), r * 0.14, Color("#fff6cc"))
+		"sound_on":
+			var spk := PackedVector2Array([
+				Vector2(c.x - r * 0.78, c.y - r * 0.30),
+				Vector2(c.x - r * 0.36, c.y - r * 0.30),
+				Vector2(c.x + r * 0.06, c.y - r * 0.72),
+				Vector2(c.x + r * 0.06, c.y + r * 0.72),
+				Vector2(c.x - r * 0.36, c.y + r * 0.30),
+				Vector2(c.x - r * 0.78, c.y + r * 0.30),
+			])
+			draw_colored_polygon(spk, col)
+			draw_arc(Vector2(c.x + r * 0.12, c.y), r * 0.38, -PI * 0.35, PI * 0.35, 10, col, lw * 0.75, true)
+			draw_arc(Vector2(c.x + r * 0.12, c.y), r * 0.70, -PI * 0.35, PI * 0.35, 12, col, lw * 0.75, true)
+		"sound_off":
+			var spk := PackedVector2Array([
+				Vector2(c.x - r * 0.78, c.y - r * 0.30),
+				Vector2(c.x - r * 0.36, c.y - r * 0.30),
+				Vector2(c.x + r * 0.06, c.y - r * 0.72),
+				Vector2(c.x + r * 0.06, c.y + r * 0.72),
+				Vector2(c.x - r * 0.36, c.y + r * 0.30),
+				Vector2(c.x - r * 0.78, c.y + r * 0.30),
+			])
+			draw_colored_polygon(spk, Color(col.r, col.g, col.b, 0.55))
+			draw_line(Vector2(c.x + r * 0.28, c.y - r * 0.34), Vector2(c.x + r * 0.88, c.y + r * 0.34), Color("#ff5b5b"), lw * 0.82, true)
+			draw_line(Vector2(c.x + r * 0.88, c.y - r * 0.34), Vector2(c.x + r * 0.28, c.y + r * 0.34), Color("#ff5b5b"), lw * 0.82, true)
 
 	if sub_label != "":
 		var fnt: Font = get_theme_default_font()

@@ -62,6 +62,7 @@ var _weather: String = "sunset"
 var _camera_mode: int = 0
 
 var _lane: int = 1
+var _prev_lane: int = 1
 var _player_x: float = 0.0
 var _player_y: float = 0.0
 var _player_vy: float = 0.0
@@ -72,6 +73,7 @@ var _coyote_timer: float = 0.1
 var _jump_buffer: float = 0.0
 var _run_cycle: float = 0.0
 var _boost_timer: float = 0.0
+var _stumble_timer: float = 0.0
 
 var _speed_ms: float = 21.0
 var _vehicle_yaw: float = 0.0
@@ -98,10 +100,16 @@ var _active_powerups: Dictionary = {}
 var _invuln_timer: float = 1.2
 var _hitstop_timer: float = 0.0
 var _camera_trauma: float = 0.0
+var _flash_alpha: float = 0.0
+var _flash_color: Color = Color(1.0, 0.18, 0.18, 1.0)
 var _spawn_cursor: float = 0.0
 var _elapsed: float = 0.0
 var _paused: bool = false
 var _finished: bool = false
+
+var _mesh_particle: BoxMesh
+var _particle_pool: Array[MeshInstance3D] = []
+var _active_particles: Array[Dictionary] = []
 
 # Touch flags
 var _touch_start: Vector2 = Vector2.ZERO
@@ -123,10 +131,12 @@ var _dialogue_panel: PanelContainer
 var _dialogue_timer: float = 0.0
 var _powerup_lbl: Label
 var _hybrid_btn: GameIconButton
+var _sound_btn: GameIconButton
 var _jump_btn: GameIconButton
 var _slide_btn: GameIconButton
 var _drift_btn: GameIconButton
 var _nitro_btn: GameIconButton
+var _flash_rect: ColorRect
 var _pause_panel: PanelContainer
 var _result_panel: PanelContainer
 var _result_title: Label
@@ -158,6 +168,7 @@ func _ready() -> void:
 		_spawn_rivals()
 
 	_show_dialogue(GameData.pick_dialogue("start"))
+	AudioManager.set_bgm_mode("rush")
 
 
 func _on_thermal_tier_changed(tier: int, _scale_val: float, _label: String) -> void:
@@ -221,6 +232,8 @@ func _init_shared_assets() -> void:
 	_mesh_rim.bottom_radius = 0.24
 	_mesh_rim.height = 0.33
 	_mesh_rim.radial_segments = 10
+	_mesh_particle = BoxMesh.new()
+	_mesh_particle.size = Vector3(0.24, 0.24, 0.24)
 
 
 func _prewarm_pools() -> void:
@@ -251,10 +264,15 @@ func _prewarm_pools() -> void:
 	var car_cols: Array[Color] = [Color("#f5c242"), Color("#e11d48"), Color("#2563eb"), Color("#f8fafc"), Color("#16a34a")]
 	for i in range(10):
 		var taxi: bool = (i % 3 == 0)
-		var col: Color = Color("#18191f") if taxi else car_cols[i % car_cols.size()]
-		var roof: Color = Color("#ffd43b") if taxi else col
-		var built: Dictionary = ActorFactory.build_stylized_car(col, roof, false, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
-		var node: Node3D = built["root"] as Node3D
+		var custom_tr: Node3D = ActorFactory.try_load_traffic_glb(taxi)
+		var node: Node3D
+		if custom_tr:
+			node = custom_tr
+		else:
+			var col: Color = Color("#18191f") if taxi else car_cols[i % car_cols.size()]
+			var roof: Color = Color("#ffd43b") if taxi else col
+			var built: Dictionary = ActorFactory.build_stylized_car(col, roof, false, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
+			node = built["root"] as Node3D
 		node.visible = false
 		add_child(node)
 		_car_pool.append(node)
@@ -283,6 +301,13 @@ func _prewarm_pools() -> void:
 		bp.visible = false
 		add_child(bp)
 		_boost_pool.append(bp)
+
+	for i in range(28):
+		var pt := MeshInstance3D.new()
+		pt.mesh = _mesh_particle
+		pt.visible = false
+		add_child(pt)
+		_particle_pool.append(pt)
 
 
 func _setup_environment() -> void:
@@ -416,20 +441,31 @@ func _setup_hud() -> void:
 	_info_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
 	tl.add_child(_info_lbl)
 
+	# Screen impact flash vignette overlay (red damage, cyan shield, gold boost)
+	_flash_rect = ColorRect.new()
+	_flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash_rect.color = Color(1.0, 0.15, 0.15, 0.0)
+	root.add_child(_flash_rect)
+
 	# Top-Right Chunky Arcade Icon Buttons
 	var tr := HBoxContainer.new()
 	tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	tr.position = Vector2(-224, 16)
+	tr.position = Vector2(-286, 16)
 	tr.add_theme_constant_override("separation", 10)
 	root.add_child(tr)
 
 	_hybrid_btn = UiTheme.make_icon_button("car" if _phase == "running" else "runner", Vector2(66, 58), UiTheme.COLOR_GOLD, "DRIVE" if _phase == "running" else "RUN", Color(0.11, 0.24, 0.45, 0.90), false)
 	_hybrid_btn.pressed.connect(_toggle_hybrid)
 	tr.add_child(_hybrid_btn)
-	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(56, 58), UiTheme.COLOR_CYAN, "CAM", Color(0.08, 0.28, 0.48, 0.90), false)
+	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
+	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(54, 58), UiTheme.COLOR_GOLD, "", Color(0.11, 0.24, 0.45, 0.90), false)
+	_sound_btn.pressed.connect(_toggle_mute)
+	tr.add_child(_sound_btn)
+	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(54, 58), UiTheme.COLOR_CYAN, "CAM", Color(0.08, 0.28, 0.48, 0.90), false)
 	cam_btn.pressed.connect(func(): _camera_mode = (_camera_mode + 1) % 4)
 	tr.add_child(cam_btn)
-	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(56, 58), UiTheme.COLOR_TEXT, "", Color(0.24, 0.14, 0.34, 0.90), false)
+	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(54, 58), UiTheme.COLOR_TEXT, "", Color(0.24, 0.14, 0.34, 0.90), false)
 	pause_btn.pressed.connect(_toggle_pause)
 	tr.add_child(pause_btn)
 
@@ -493,7 +529,7 @@ func _setup_hud() -> void:
 	left_btn.position = Vector2(22, -106)
 	left_btn.button_down.connect(func():
 		if _phase == "running":
-			_lane = clampi(_lane - 1, 0, 2)
+			_change_lane(-1)
 		else:
 			_touch_left = true
 	)
@@ -505,7 +541,7 @@ func _setup_hud() -> void:
 	right_btn.position = Vector2(120, -106)
 	right_btn.button_down.connect(func():
 		if _phase == "running":
-			_lane = clampi(_lane + 1, 0, 2)
+			_change_lane(1)
 		else:
 			_touch_right = true
 	)
@@ -577,6 +613,7 @@ func _setup_hud() -> void:
 	UiTheme.style_glass_button(menu_btn, UiTheme.COLOR_GOLD, 14, 16)
 	menu_btn.pressed.connect(func():
 		AudioManager.set_driving_audio(false, 0.0, false)
+		AudioManager.set_bgm_mode("menu")
 		PerfManager.load_scene_async("res://scenes/main_menu.tscn")
 	)
 	pv.add_child(menu_btn)
@@ -613,11 +650,74 @@ func _setup_hud() -> void:
 	UiTheme.style_glass_button(back_btn, UiTheme.COLOR_CYAN, 14, 16)
 	back_btn.pressed.connect(func():
 		AudioManager.set_driving_audio(false, 0.0, false)
+		AudioManager.set_bgm_mode("menu")
 		PerfManager.load_scene_async("res://scenes/main_menu.tscn")
 	)
 	rv.add_child(back_btn)
 
 	_sync_actor_visibility()
+
+
+func _change_lane(delta_lane: int) -> void:
+	var nxt: int = clampi(_lane + delta_lane, 0, 2)
+	if nxt != _lane:
+		_prev_lane = _lane
+		_lane = nxt
+
+
+func _toggle_mute() -> void:
+	var muted: bool = not bool(SaveManager.data["settings"]["muted"])
+	SaveManager.data["settings"]["muted"] = muted
+	SaveManager.persist()
+	if muted:
+		AudioManager.set_bgm_mode("off")
+	elif not _paused and not _finished:
+		AudioManager.set_bgm_mode("rush")
+	if _sound_btn:
+		_sound_btn.icon_kind = "sound_off" if muted else "sound_on"
+		_sound_btn.queue_redraw()
+
+
+func _spawn_burst(pos: Vector3, col: Color, count: int, speed: float) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 2.4
+	for i in range(count):
+		if _particle_pool.is_empty():
+			break
+		var pt: MeshInstance3D = _particle_pool.pop_back()
+		pt.material_override = mat
+		pt.position = pos
+		pt.scale = Vector3.ONE * (0.65 + randf() * 0.75)
+		pt.visible = true
+		var vel := Vector3((randf() - 0.5) * 2.0 * speed, (0.35 + randf() * 1.15) * speed, (randf() - 0.5) * 1.6 * speed)
+		_active_particles.append({"node": pt, "vel": vel, "life": 0.45 + randf() * 0.25})
+
+
+func _trigger_flash(col: Color, alpha: float) -> void:
+	_flash_color = col
+	_flash_alpha = alpha
+
+
+func _update_particles(dt: float) -> void:
+	for i in range(_active_particles.size() - 1, -1, -1):
+		var p: Dictionary = _active_particles[i]
+		var life: float = float(p["life"]) - dt
+		var pt: MeshInstance3D = p["node"] as MeshInstance3D
+		if life <= 0.0:
+			pt.visible = false
+			_particle_pool.append(pt)
+			_active_particles.remove_at(i)
+		else:
+			var vel: Vector3 = p["vel"] as Vector3
+			vel.y -= 18.0 * dt
+			pt.position += vel * dt
+			pt.rotation += Vector3(6.0, 5.0, 4.0) * dt
+			pt.scale = Vector3.ONE * clampf(life * 1.8, 0.08, 1.2)
+			p["vel"] = vel
+			p["life"] = life
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -633,10 +733,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_hybrid()
 			KEY_LEFT, KEY_A:
 				if _phase == "running":
-					_lane = clampi(_lane - 1, 0, 2)
+					_change_lane(-1)
 			KEY_RIGHT, KEY_D:
 				if _phase == "running":
-					_lane = clampi(_lane + 1, 0, 2)
+					_change_lane(1)
 			KEY_UP, KEY_W, KEY_SPACE:
 				if _phase == "running":
 					_jump_buffer = 0.14
@@ -652,7 +752,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var delta_v: Vector2 = event.position - _touch_start
 			if delta_v.length() > 42.0:
 				if absf(delta_v.x) > absf(delta_v.y):
-					_lane = clampi(_lane + (1 if delta_v.x > 0 else -1), 0, 2)
+					_change_lane(1 if delta_v.x > 0 else -1)
 				elif delta_v.y < 0:
 					_jump_buffer = 0.14
 					AudioManager.play_jump()
@@ -668,6 +768,9 @@ func _toggle_pause() -> void:
 	_pause_panel.visible = _paused
 	if _paused:
 		AudioManager.set_driving_audio(false, 0.0, false)
+		AudioManager.set_bgm_mode("off")
+	else:
+		AudioManager.set_bgm_mode("rush")
 
 
 func _toggle_hybrid() -> void:
@@ -725,7 +828,13 @@ func _process(delta: float) -> void:
 
 	_invuln_timer = maxf(0.0, _invuln_timer - dt)
 	_boost_timer = maxf(0.0, _boost_timer - dt)
+	_stumble_timer = maxf(0.0, _stumble_timer - dt)
 	_camera_trauma = maxf(0.0, _camera_trauma - 1.8 * dt)
+	_update_particles(dt)
+	if _flash_alpha > 0.001:
+		_flash_alpha = maxf(0.0, _flash_alpha - dt * 2.4)
+		if _flash_rect:
+			_flash_rect.color = Color(_flash_color.r, _flash_color.g, _flash_color.b, _flash_alpha)
 	if _combo_timer > 0.0:
 		_combo_timer -= dt
 		if _combo_timer <= 0.0:
@@ -1090,12 +1199,15 @@ func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 				if _phase == "running":
 					_vehicle_charge = minf(100.0, _vehicle_charge + 6.5)
 				AudioManager.play_coin(_combo)
+				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), float(p["z"])), Color("#ffd43b"), 4, 5.0)
 				n.visible = false
 				_coin_pool.append(n as MeshInstance3D)
 			else:
 				var pid: String = str(p["kind"])
 				_active_powerups[pid] = float(GameData.POWER_UPS[pid]["duration"])
 				AudioManager.play_powerup()
+				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), float(p["z"])), GameData.POWER_UPS[pid]["color"], 10, 7.5)
+				_trigger_flash(GameData.POWER_UPS[pid]["color"], 0.18)
 				_show_dialogue("%s ACTIVATED!" % str(GameData.POWER_UPS[pid]["label"]))
 				n.visible = false
 				_powerup_pool.append(n)
@@ -1123,7 +1235,11 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 				_boost_timer = 2.2
 				_nitro = minf(100.0, _nitro + 25.0)
 				_score += 200.0
-				AudioManager.play_powerup()
+				AudioManager.play_boost()
+				_spawn_burst(Vector3(_player_x, _player_y + 0.6, 0.0), Color("#38bdf8"), 10, 9.0)
+				_trigger_flash(Color("#38bdf8"), 0.22)
+				if OS.has_feature("mobile"):
+					Input.vibrate_handheld(35)
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
 			elif float(o["z"]) > 16.0:
@@ -1132,6 +1248,7 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 			continue
 
 		if bodyguards and float(o["z"]) > -11.0 and float(o["z"]) < 2.0:
+			_spawn_burst(Vector3(float(o["x"]), 1.0, float(o["z"])), Color("#f5c242"), 8, 8.0)
 			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
 			_score += 180.0
@@ -1156,16 +1273,43 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 		if hit_lane and not cleared:
 			if super_nitro:
 				_score += 150.0
+				_spawn_burst(Vector3(float(o["x"]), 1.0, float(o["z"])), Color("#38bdf8"), 10, 10.0)
+				_release_obstacle(kind, n)
+				_obstacles.remove_at(i)
 			elif shield:
 				_active_powerups.erase("shield")
 				_invuln_timer = 1.4
-				_camera_trauma = 0.5
+				_camera_trauma = 0.55
+				AudioManager.play_powerup()
+				_spawn_burst(Vector3(_player_x, _player_y + 1.0, 0.0), Color("#38bdf8"), 12, 9.5)
+				_trigger_flash(Color("#38bdf8"), 0.30)
+				if OS.has_feature("mobile"):
+					Input.vibrate_handheld(55)
 				_show_dialogue(GameData.pick_dialogue("shield"))
+				_release_obstacle(kind, n)
+				_obstacles.remove_at(i)
+			elif _phase == "running" and (kind == "bus" or kind == "car") and _stumble_timer <= 0.0 and absf(float(o["x"]) - GameData.LANE_POSITIONS[_prev_lane]) > 1.0 and float(o["z"]) > -z_hit + 0.5 and _invuln_timer <= 0.0:
+				# Subway Surfers-style side-swipe stumble: bounce back to previous lane instead of instant death!
+				_lane = _prev_lane
+				_stumble_timer = 3.5
+				_invuln_timer = 0.65
+				_camera_trauma = 0.45
+				AudioManager.play_stumble()
+				_spawn_burst(Vector3(_player_x, _player_y + 1.0, 0.0), Color("#ffd43b"), 10, 7.5)
+				_trigger_flash(Color("#ff922b"), 0.30)
+				if OS.has_feature("mobile"):
+					Input.vibrate_handheld(45)
+				_show_dialogue("Whoa! Watch the side lane!")
 			elif _invuln_timer <= 0.0:
-				_hitstop_timer = 0.055
-				_camera_trauma = 0.75
-				_invuln_timer = 1.4
+				_hitstop_timer = 0.065
+				_camera_trauma = 0.95
+				_invuln_timer = 1.45
+				_stumble_timer = 0.0
 				AudioManager.play_crash()
+				_spawn_burst(Vector3(_player_x, _player_y + 1.1, 0.0), Color("#ff4d4d"), 14, 11.0)
+				_trigger_flash(Color("#ef4444"), 0.56)
+				if OS.has_feature("mobile"):
+					Input.vibrate_handheld(95)
 				_show_dialogue(GameData.pick_dialogue("crash"))
 				if _mode == "endless_rush" and _phase == "driving":
 					_exit_driving()
@@ -1173,8 +1317,8 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 					_health -= 1
 				else:
 					_speed_ms = maxf(18.0, _speed_ms * 0.55)
-			_release_obstacle(kind, n)
-			_obstacles.remove_at(i)
+				_release_obstacle(kind, n)
+				_obstacles.remove_at(i)
 		elif float(o["z"]) > 19.0:
 			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)

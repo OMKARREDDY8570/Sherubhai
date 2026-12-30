@@ -153,6 +153,28 @@ const PAINT_SWATCHES: Array[Dictionary] = [
 	{"name": "Marine Cobalt", "hex": "#1e4ea8"},
 ]
 
+const SUITS: Array[Dictionary] = [
+	{"id": "suit_white", "name": "Billionaire White", "hex": "#ffffff", "tie": "#e02424", "price": 0},
+	{"id": "suit_gold", "name": "Maharaja Gold", "hex": "#f5c242", "tie": "#111827", "price": 450},
+	{"id": "suit_black", "name": "Mumbai Mafia", "hex": "#1a1f2b", "tie": "#f5c242", "price": 600},
+	{"id": "suit_crimson", "name": "Royal Crimson", "hex": "#b91c1c", "tie": "#ffd43b", "price": 800},
+	{"id": "suit_emerald", "name": "Emerald King", "hex": "#047857", "tie": "#fde047", "price": 1000},
+]
+
+const SHADES: Array[Dictionary] = [
+	{"id": "shade_aviator", "name": "Black Aviator", "hex": "#0c1018", "price": 0},
+	{"id": "shade_gold", "name": "Gold Mirror", "hex": "#f5c242", "price": 250},
+	{"id": "shade_cyan", "name": "Cyber Cyan", "hex": "#38bdf8", "price": 350},
+	{"id": "shade_ruby", "name": "Ruby Star", "hex": "#ef4444", "price": 500},
+]
+
+const SNEAKERS: Array[Dictionary] = [
+	{"id": "shoe_gold", "name": "Gold Soles", "hex": "#f5c242", "price": 0},
+	{"id": "shoe_cyan", "name": "Neon Pulse", "hex": "#22d3ee", "price": 300},
+	{"id": "shoe_fire", "name": "Blaze Red", "hex": "#ef4444", "price": 400},
+	{"id": "shoe_ice", "name": "Diamond Ice", "hex": "#e2e8f0", "price": 600},
+]
+
 const DAILY_REWARDS: Array[int] = [150, 250, 400, 550, 750, 1000, 1500]
 
 const MISSIONS: Array[Dictionary] = [

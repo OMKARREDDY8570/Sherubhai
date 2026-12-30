@@ -14,11 +14,33 @@ static func try_load_glb(res_path: String) -> Node3D:
 	return null
 
 
+static func _find_catalog(items: Array[Dictionary], target_id: String) -> Dictionary:
+	for item in items:
+		if str(item.get("id", "")) == target_id:
+			return item
+	return items[0]
+
+
+static func try_load_traffic_glb(is_taxi: bool) -> Node3D:
+	if is_taxi:
+		var taxi_node: Node3D = try_load_glb("res://assets/models/traffic_taxi.glb")
+		if taxi_node:
+			return taxi_node
+	return try_load_glb("res://assets/models/traffic_car.glb")
+
+
 static func build_sheru_bhai() -> Dictionary:
 	# Returns {root, arm_l, arm_r, leg_l, leg_r, tail, is_custom}
 	var custom: Node3D = try_load_glb("res://assets/models/sheru_bhai.glb")
 	if custom:
 		return {"root": custom, "arm_l": null, "arm_r": null, "leg_l": null, "leg_r": null, "tail": null, "is_custom": true}
+
+	var suit_id: String = str(SaveManager.data.get("selected_suit", "suit_white"))
+	var shade_id: String = str(SaveManager.data.get("selected_shades", "shade_aviator"))
+	var shoe_id: String = str(SaveManager.data.get("selected_sneakers", "shoe_gold"))
+	var suit_cfg: Dictionary = _find_catalog(GameData.SUITS, suit_id)
+	var shade_cfg: Dictionary = _find_catalog(GameData.SHADES, shade_id)
+	var shoe_cfg: Dictionary = _find_catalog(GameData.SNEAKERS, shoe_id)
 
 	var grp := Node3D.new()
 	var fur := StandardMaterial3D.new()
@@ -28,11 +50,12 @@ static func build_sheru_bhai() -> Dictionary:
 	mane.albedo_color = Color("#f0dec0")
 	mane.roughness = 0.88
 	var suit := StandardMaterial3D.new()
-	suit.albedo_color = Color("#ffffff")
-	suit.roughness = 0.36
+	suit.albedo_color = Color(str(suit_cfg.get("hex", "#ffffff")))
+	suit.roughness = 0.34
+	suit.metallic = 0.14 if suit_id != "suit_gold" else 0.55
 	var tie_red := StandardMaterial3D.new()
-	tie_red.albedo_color = Color("#e02424")
-	tie_red.roughness = 0.4
+	tie_red.albedo_color = Color(str(suit_cfg.get("tie", "#e02424")))
+	tie_red.roughness = 0.35
 	var shirt := StandardMaterial3D.new()
 	shirt.albedo_color = Color("#161d2e")
 	shirt.roughness = 0.5
@@ -46,6 +69,23 @@ static func build_sheru_bhai() -> Dictionary:
 	dark.albedo_color = Color("#0c1018")
 	dark.roughness = 0.12
 	dark.metallic = 0.65
+	var lens_mat := StandardMaterial3D.new()
+	var lens_col := Color(str(shade_cfg.get("hex", "#0c1018")))
+	lens_mat.albedo_color = lens_col
+	lens_mat.roughness = 0.08
+	lens_mat.metallic = 0.88
+	if shade_id != "shade_aviator":
+		lens_mat.emission_enabled = true
+		lens_mat.emission = lens_col
+		lens_mat.emission_energy_multiplier = 0.55
+	var sole_mat := StandardMaterial3D.new()
+	var sole_col := Color(str(shoe_cfg.get("hex", "#f5c242")))
+	sole_mat.albedo_color = sole_col
+	sole_mat.roughness = 0.25
+	sole_mat.metallic = 0.45
+	sole_mat.emission_enabled = true
+	sole_mat.emission = sole_col
+	sole_mat.emission_energy_multiplier = 0.9 if shoe_id != "shoe_gold" else 0.35
 
 	# Tailored White Suit Torso
 	var torso := MeshInstance3D.new()
@@ -157,13 +197,13 @@ static func build_sheru_bhai() -> Dictionary:
 		ear.position = Vector3(float(ex), 2.18, -0.02)
 		grp.add_child(ear)
 
-	# Bold Aviator Sunglasses (gold bridge + dark lenses)
+	# Bold Aviator Sunglasses (gold bridge + customizable reflective lenses)
 	for lx in [-0.11, 0.11]:
 		var lens := MeshInstance3D.new()
 		var lm := BoxMesh.new()
 		lm.size = Vector3(0.16, 0.11, 0.06)
 		lens.mesh = lm
-		lens.material_override = dark
+		lens.material_override = lens_mat
 		lens.position = Vector3(float(lx), 1.95, -0.34)
 		grp.add_child(lens)
 	var bridge := MeshInstance3D.new()
@@ -241,7 +281,7 @@ static func build_sheru_bhai() -> Dictionary:
 	leg_l.add_child(sl)
 	var sol_l := MeshInstance3D.new()
 	sol_l.mesh = sole_mesh
-	sol_l.material_override = gold
+	sol_l.material_override = sole_mat
 	sol_l.position = Vector3(0.0, -0.73, -0.05)
 	leg_l.add_child(sol_l)
 	grp.add_child(leg_l)
@@ -260,7 +300,7 @@ static func build_sheru_bhai() -> Dictionary:
 	leg_r.add_child(sr)
 	var sol_r := MeshInstance3D.new()
 	sol_r.mesh = sole_mesh
-	sol_r.material_override = gold
+	sol_r.material_override = sole_mat
 	sol_r.position = Vector3(0.0, -0.73, -0.05)
 	leg_r.add_child(sol_r)
 	grp.add_child(leg_r)
@@ -304,84 +344,175 @@ static func build_stylized_car(body_color: Color, roof_color: Color, has_wing: b
 		roof_paint.albedo_color = roof_color
 		roof_paint.roughness = 0.28
 
-	# Rounded sporty body shell
+	# Lower aero body + sloped front bumper & rear diffuser
 	var body := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(2.14, 0.56, 4.68)
+	bm.size = Vector3(2.12, 0.48, 4.62)
 	body.mesh = bm
 	body.material_override = paint
 	body.position = Vector3(0.0, 0.54, 0.0)
 	grp.add_child(body)
 
+	var splitter := MeshInstance3D.new()
+	var spm := BoxMesh.new()
+	spm.size = Vector3(2.20, 0.12, 0.52)
+	splitter.mesh = spm
+	splitter.material_override = mat_trim
+	splitter.position = Vector3(0.0, 0.28, -2.18)
+	grp.add_child(splitter)
+
+	var diffuser := MeshInstance3D.new()
+	var dfm := BoxMesh.new()
+	dfm.size = Vector3(2.16, 0.16, 0.36)
+	diffuser.mesh = dfm
+	diffuser.material_override = mat_trim
+	diffuser.position = Vector3(0.0, 0.30, 2.22)
+	grp.add_child(diffuser)
+
+	# Side skirts & sculpted wheel-arch flares
+	for sx in [-1.07, 1.07]:
+		var skirt := MeshInstance3D.new()
+		var skm := BoxMesh.new()
+		skm.size = Vector3(0.14, 0.16, 2.40)
+		skirt.mesh = skm
+		skirt.material_override = mat_trim
+		skirt.position = Vector3(float(sx), 0.30, 0.0)
+		grp.add_child(skirt)
+		var mirror := MeshInstance3D.new()
+		var mrm := BoxMesh.new()
+		mrm.size = Vector3(0.24, 0.12, 0.16)
+		mirror.mesh = mrm
+		mirror.material_override = paint
+		mirror.position = Vector3(float(sx) * 0.96, 1.00, -0.62)
+		grp.add_child(mirror)
+		for fz in [-1.42, 1.42]:
+			var arch := MeshInstance3D.new()
+			var arm := BoxMesh.new()
+			arm.size = Vector3(0.18, 0.30, 0.96)
+			arch.mesh = arm
+			arch.material_override = paint
+			arch.position = Vector3(float(sx) * 0.98, 0.72, float(fz))
+			grp.add_child(arch)
+
 	# Glowing neon underglow trim strip on player/supercars
 	if has_wing:
 		var glow := MeshInstance3D.new()
 		var gm := BoxMesh.new()
-		gm.size = Vector3(2.18, 0.06, 4.40)
+		gm.size = Vector3(2.14, 0.05, 4.20)
 		glow.mesh = gm
 		var gmat := StandardMaterial3D.new()
 		gmat.albedo_color = Color("#38bdf8")
 		gmat.emission_enabled = true
 		gmat.emission = Color("#0ea5e9")
-		gmat.emission_energy_multiplier = 2.0
+		gmat.emission_energy_multiplier = 2.1
 		glow.material_override = gmat
-		glow.position = Vector3(0.0, 0.22, 0.0)
+		glow.position = Vector3(0.0, 0.21, 0.0)
 		grp.add_child(glow)
 
+	# Sloped hood & fastback rear deck
 	var hood := MeshInstance3D.new()
 	var hm := BoxMesh.new()
-	hm.size = Vector3(1.94, 0.24, 1.50)
+	hm.size = Vector3(1.94, 0.22, 1.56)
 	hood.mesh = hm
 	hood.material_override = paint
-	hood.position = Vector3(0.0, 0.86, -1.25)
-	hood.rotation_degrees.x = 7.0
+	hood.position = Vector3(0.0, 0.80, -1.32)
+	hood.rotation_degrees.x = 10.5
 	grp.add_child(hood)
+
+	var rear_deck := MeshInstance3D.new()
+	var rdm := BoxMesh.new()
+	rdm.size = Vector3(1.92, 0.20, 1.15)
+	rear_deck.mesh = rdm
+	rear_deck.material_override = paint
+	rear_deck.position = Vector3(0.0, 0.84, 1.55)
+	rear_deck.rotation_degrees.x = -7.0
+	grp.add_child(rear_deck)
+
+	# Sloped greenhouse glass canopy + angled windshield & rear window
+	var windshield := MeshInstance3D.new()
+	var wsm := BoxMesh.new()
+	wsm.size = Vector3(1.62, 0.48, 0.72)
+	windshield.mesh = wsm
+	windshield.material_override = mat_glass
+	windshield.position = Vector3(0.0, 1.04, -0.58)
+	windshield.rotation_degrees.x = -38.0
+	grp.add_child(windshield)
+
+	var rear_win := MeshInstance3D.new()
+	var rwm := BoxMesh.new()
+	rwm.size = Vector3(1.58, 0.44, 0.74)
+	rear_win.mesh = rwm
+	rear_win.material_override = mat_glass
+	rear_win.position = Vector3(0.0, 1.06, 0.88)
+	rear_win.rotation_degrees.x = 34.0
+	grp.add_child(rear_win)
 
 	var cab := MeshInstance3D.new()
 	var cm := BoxMesh.new()
-	cm.size = Vector3(1.66, 0.50, 2.10)
+	cm.size = Vector3(1.64, 0.42, 1.48)
 	cab.mesh = cm
 	cab.material_override = mat_glass
-	cab.position = Vector3(0.0, 1.08, 0.16)
+	cab.position = Vector3(0.0, 1.06, 0.14)
 	grp.add_child(cab)
 
 	var roof := MeshInstance3D.new()
 	var rm := BoxMesh.new()
-	rm.size = Vector3(1.56, 0.11, 1.66)
+	rm.size = Vector3(1.54, 0.09, 1.38)
 	roof.mesh = rm
 	roof.material_override = roof_paint
-	roof.position = Vector3(0.0, 1.34, 0.20)
+	roof.position = Vector3(0.0, 1.29, 0.16)
 	grp.add_child(roof)
 
+	# Twin taillights & exhaust tips
 	var tail := MeshInstance3D.new()
 	var tlm := BoxMesh.new()
-	tlm.size = Vector3(1.92, 0.14, 0.08)
+	tlm.size = Vector3(1.94, 0.11, 0.08)
 	tail.mesh = tlm
 	tail.material_override = mat_tail
-	tail.position = Vector3(0.0, 0.70, 2.35)
+	tail.position = Vector3(0.0, 0.72, 2.33)
 	grp.add_child(tail)
+
+	for ex in [-0.46, 0.46]:
+		var pipe := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.085
+		pm.bottom_radius = 0.085
+		pm.height = 0.18
+		pipe.mesh = pm
+		pipe.material_override = mat_rim
+		pipe.rotation_degrees.x = 90.0
+		pipe.position = Vector3(float(ex), 0.36, 2.34)
+		grp.add_child(pipe)
 
 	for hx in [-0.72, 0.72]:
 		var hl := MeshInstance3D.new()
 		var hlm := BoxMesh.new()
-		hlm.size = Vector3(0.46, 0.14, 0.08)
+		hlm.size = Vector3(0.48, 0.12, 0.08)
 		hl.mesh = hlm
 		hl.material_override = mat_head
-		hl.position = Vector3(float(hx), 0.65, -2.35)
+		hl.position = Vector3(float(hx), 0.62, -2.33)
 		grp.add_child(hl)
 
 	if has_wing:
 		var wing := MeshInstance3D.new()
 		var wm_b := BoxMesh.new()
-		wm_b.size = Vector3(2.12, 0.08, 0.44)
+		wm_b.size = Vector3(2.14, 0.07, 0.44)
 		wing.mesh = wm_b
 		wing.material_override = mat_trim
 		wing.position = Vector3(0.0, 1.24, 2.08)
 		grp.add_child(wing)
+		for sx in [-1.07, 1.07]:
+			var ep := MeshInstance3D.new()
+			var epm := BoxMesh.new()
+			epm.size = Vector3(0.06, 0.24, 0.52)
+			ep.mesh = epm
+			ep.material_override = paint
+			ep.position = Vector3(float(sx), 1.25, 2.08)
+			grp.add_child(ep)
 		for sx in [-0.66, 0.66]:
 			var strut := MeshInstance3D.new()
 			var stm := BoxMesh.new()
-			stm.size = Vector3(0.08, 0.42, 0.24)
+			stm.size = Vector3(0.08, 0.40, 0.24)
 			strut.mesh = stm
 			strut.material_override = mat_trim
 			strut.position = Vector3(float(sx), 1.02, 2.08)
@@ -406,53 +537,97 @@ static func build_stylized_car(body_color: Color, roof_color: Color, has_wing: b
 
 
 static func build_bus_obstacle(bus_color: Color, mat_glass: StandardMaterial3D, mat_tire: StandardMaterial3D, mat_head: StandardMaterial3D, mat_tail: StandardMaterial3D) -> Node3D:
-	# Vibrant Mumbai BEST / Indian Express City Bus — tall Subway Surfers train-style obstacle!
+	# Auto-loads uploaded bus_city.glb if present, else builds a crisp Mumbai BEST Express bus
+	var custom_bus: Node3D = try_load_glb("res://assets/models/bus_city.glb")
+	if custom_bus:
+		return custom_bus
+
 	var grp := Node3D.new()
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = bus_color
-	paint.roughness = 0.34
+	paint.roughness = 0.32
 	var stripe := StandardMaterial3D.new()
 	stripe.albedo_color = Color("#ffd54f")
-	stripe.roughness = 0.32
+	stripe.roughness = 0.30
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("#1b2029")
+	dark.roughness = 0.45
+	var led_mat := StandardMaterial3D.new()
+	led_mat.albedo_color = Color("#ffb703")
+	led_mat.emission_enabled = true
+	led_mat.emission = Color("#ff9e00")
+	led_mat.emission_energy_multiplier = 2.0
 
 	var body := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(2.45, 2.85, 8.6)
+	bm.size = Vector3(2.46, 2.75, 8.6)
 	body.mesh = bm
 	body.material_override = paint
 	body.position = Vector3(0.0, 1.72, 0.0)
 	grp.add_child(body)
 
+	var roof_cap := MeshInstance3D.new()
+	var rcm := BoxMesh.new()
+	rcm.size = Vector3(2.28, 0.22, 8.2)
+	roof_cap.mesh = rcm
+	roof_cap.material_override = paint
+	roof_cap.position = Vector3(0.0, 3.16, 0.0)
+	grp.add_child(roof_cap)
+
+	var ac_unit := MeshInstance3D.new()
+	var acm := BoxMesh.new()
+	acm.size = Vector3(1.52, 0.28, 2.8)
+	ac_unit.mesh = acm
+	ac_unit.material_override = dark
+	ac_unit.position = Vector3(0.0, 3.36, -0.4)
+	grp.add_child(ac_unit)
+
 	var band := MeshInstance3D.new()
 	var bndm := BoxMesh.new()
-	bndm.size = Vector3(2.50, 0.36, 8.64)
+	bndm.size = Vector3(2.50, 0.34, 8.64)
 	band.mesh = bndm
 	band.material_override = stripe
 	band.position = Vector3(0.0, 1.32, 0.0)
 	grp.add_child(band)
 
-	# Side & rear panoramic windows
+	# Side & rear panoramic windows + front route LED sign
 	var win := MeshInstance3D.new()
 	var wm := BoxMesh.new()
-	wm.size = Vector3(2.48, 0.92, 7.6)
+	wm.size = Vector3(2.49, 0.90, 7.7)
 	win.mesh = wm
 	win.material_override = mat_glass
-	win.position = Vector3(0.0, 2.38, -0.1)
+	win.position = Vector3(0.0, 2.34, -0.05)
 	grp.add_child(win)
 
-	# Taillights (+Z) and Headlights (-Z)
+	var f_win := MeshInstance3D.new()
+	var fwm := BoxMesh.new()
+	fwm.size = Vector3(2.22, 1.10, 0.12)
+	f_win.mesh = fwm
+	f_win.material_override = mat_glass
+	f_win.position = Vector3(0.0, 2.22, -4.30)
+	grp.add_child(f_win)
+
+	var led_sign := MeshInstance3D.new()
+	var lsm := BoxMesh.new()
+	lsm.size = Vector3(1.48, 0.26, 0.10)
+	led_sign.mesh = lsm
+	led_sign.material_override = led_mat
+	led_sign.position = Vector3(0.0, 2.88, -4.31)
+	grp.add_child(led_sign)
+
+	# Taillights (+Z), Headlights (-Z) & side bumpers
 	for lx in [-0.82, 0.82]:
 		var tl := MeshInstance3D.new()
 		var tlm := BoxMesh.new()
-		tlm.size = Vector3(0.42, 0.24, 0.08)
+		tlm.size = Vector3(0.46, 0.22, 0.08)
 		tl.mesh = tlm
 		tl.material_override = mat_tail
-		tl.position = Vector3(float(lx), 0.78, 4.32)
+		tl.position = Vector3(float(lx), 0.80, 4.32)
 		grp.add_child(tl)
 		var hl := MeshInstance3D.new()
 		hl.mesh = tlm
 		hl.material_override = mat_head
-		hl.position = Vector3(float(lx), 0.78, -4.32)
+		hl.position = Vector3(float(lx), 0.80, -4.32)
 		grp.add_child(hl)
 
 	for wx in [-1.18, 1.18]:

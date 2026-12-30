@@ -24,6 +24,12 @@ func default_save() -> Dictionary:
 		"vehicles_entered": 0,
 		"selected_vehicle": "sheru_gtr",
 		"unlocked_vehicles": ["sheru_gtr"],
+		"selected_suit": "suit_white",
+		"unlocked_suits": ["suit_white"],
+		"selected_shades": "shade_aviator",
+		"unlocked_shades": ["shade_aviator"],
+		"selected_sneakers": "shoe_gold",
+		"unlocked_sneakers": ["shoe_gold"],
 		"vehicle_paints": {
 			"sheru_gtr": "#f5f2ea",
 			"imperial_suv": "#1b1d22",

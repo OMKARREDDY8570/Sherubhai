@@ -18,8 +18,12 @@ var _best_lbl: Label
 var _play_btn: Button
 var _drawer_panel: PanelContainer
 var _drawer_list: VBoxContainer
+var _stage: Node3D
 var _drawer_kind: String = ""
+var _style_tab: String = "suits"
 var _daily_btn: GameIconButton
+var _sound_btn: GameIconButton
+var _hero_pop: float = 0.0
 var _mat_glass: StandardMaterial3D
 var _mat_tire: StandardMaterial3D
 var _mat_rim: StandardMaterial3D
@@ -35,6 +39,7 @@ func _ready() -> void:
 	_setup_live_3d_stage()
 	_setup_arcade_hud()
 	_refresh_labels()
+	AudioManager.set_bgm_mode("menu")
 
 
 func _init_stage_materials() -> void:
@@ -72,8 +77,8 @@ func _init_stage_materials() -> void:
 
 
 func _setup_live_3d_stage() -> void:
-	var stage := Node3D.new()
-	add_child(stage)
+	_stage = Node3D.new()
+	add_child(_stage)
 
 	_world_env = WorldEnvironment.new()
 	var env := Environment.new()
@@ -84,32 +89,39 @@ func _setup_live_3d_stage() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.85
 	_world_env.environment = env
-	stage.add_child(_world_env)
+	_stage.add_child(_world_env)
 
 	_sun_light = DirectionalLight3D.new()
 	_sun_light.rotation_degrees = Vector3(-34.0, 28.0, 0.0)
 	_sun_light.shadow_enabled = false
-	stage.add_child(_sun_light)
+	_stage.add_child(_sun_light)
 
 	_world = WorldStreamer.new()
-	stage.add_child(_world)
+	_stage.add_child(_world)
 	_world.setup(_sun_light, _world_env)
 	_world.apply_biome_and_weather(GameData.selected_biome, GameData.selected_weather)
 
-	# Sheru Bhai hero pose facing the camera!
-	_hero_data = ActorFactory.build_sheru_bhai()
-	var hero_root: Node3D = _hero_data["root"] as Node3D
-	hero_root.position = Vector3(-1.35, 0.0, -3.2)
-	hero_root.rotation_degrees = Vector3(0.0, 162.0, 0.0)
-	stage.add_child(hero_root)
-
-	_spawn_hero_car(stage)
+	_spawn_hero_lion(_stage)
+	_spawn_hero_car(_stage)
 
 	_camera = Camera3D.new()
 	_camera.fov = 54.0
 	_camera.position = Vector3(0.35, 2.35, 2.65)
 	_camera.look_at(Vector3(0.0, 1.45, -5.5), Vector3.UP)
-	stage.add_child(_camera)
+	_stage.add_child(_camera)
+
+
+func _spawn_hero_lion(parent: Node) -> void:
+	if _hero_data.has("root"):
+		var old_root: Node3D = _hero_data["root"] as Node3D
+		if old_root:
+			old_root.queue_free()
+	_hero_data = ActorFactory.build_sheru_bhai()
+	var hero_root: Node3D = _hero_data["root"] as Node3D
+	hero_root.position = Vector3(-1.35, 0.0, -3.2)
+	hero_root.rotation_degrees = Vector3(0.0, 162.0, 0.0)
+	parent.add_child(hero_root)
+	_hero_pop = 1.0
 
 
 func _spawn_hero_car(parent: Node) -> void:
@@ -134,11 +146,20 @@ func _setup_arcade_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
-	# TOP-LEFT: Compact Settings Gear Icon
+	# TOP-LEFT: Compact Settings Gear + Sound Mute Toggle
+	var top_l := HBoxContainer.new()
+	top_l.position = Vector2(22, 18)
+	top_l.add_theme_constant_override("separation", 10)
+	root.add_child(top_l)
+
 	var gear_btn: GameIconButton = UiTheme.make_icon_button("gear", Vector2(56, 56), UiTheme.COLOR_TEXT, "", Color(0.10, 0.24, 0.45, 0.90), true)
-	gear_btn.position = Vector2(22, 18)
 	gear_btn.pressed.connect(_cycle_quality)
-	root.add_child(gear_btn)
+	top_l.add_child(gear_btn)
+
+	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
+	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(56, 56), UiTheme.COLOR_GOLD, "", Color(0.10, 0.24, 0.45, 0.90), true)
+	_sound_btn.pressed.connect(_toggle_mute)
+	top_l.add_child(_sound_btn)
 
 	# TOP-RIGHT: Compact Coin & Best Score Pill Counters (Subway Surfers style!)
 	var top_r := HBoxContainer.new()
@@ -193,28 +214,34 @@ func _setup_arcade_hud() -> void:
 	sub.add_theme_constant_override("outline_size", 6)
 	logo_box.add_child(sub)
 
-	# BOTTOM-LEFT: Chunky Square Arcade Icon Tabs (GARAGE, WORLDS, MODES, DAILY)
+	# BOTTOM-LEFT: Chunky Square Arcade Icon Tabs (STYLE, GARAGE, WORLDS, MODES, DAILY)
 	var tabs := HBoxContainer.new()
 	tabs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	tabs.position = Vector2(22, -98)
-	tabs.add_theme_constant_override("separation", 12)
+	tabs.position = Vector2(18, -96)
+	tabs.add_theme_constant_override("separation", 8)
 	root.add_child(tabs)
 
-	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(78, 76), UiTheme.COLOR_GOLD, "GARAGE", Color(0.11, 0.25, 0.48, 0.92), false)
+	var style_btn: GameIconButton = UiTheme.make_icon_button("style", Vector2(70, 74), UiTheme.COLOR_GOLD_LIGHT, "STYLE", Color(0.32, 0.16, 0.44, 0.94), false)
+	style_btn.pressed.connect(func(): _toggle_drawer("style"))
+	tabs.add_child(style_btn)
+
+	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(70, 74), UiTheme.COLOR_GOLD, "GARAGE", Color(0.11, 0.25, 0.48, 0.92), false)
 	garage_btn.pressed.connect(func(): _toggle_drawer("garage"))
 	tabs.add_child(garage_btn)
 
-	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(78, 76), UiTheme.COLOR_CYAN, "WORLDS", Color(0.08, 0.28, 0.48, 0.92), false)
+	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(70, 74), UiTheme.COLOR_CYAN, "WORLDS", Color(0.08, 0.28, 0.48, 0.92), false)
 	world_btn.pressed.connect(func(): _toggle_drawer("worlds"))
 	tabs.add_child(world_btn)
 
-	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(78, 76), Color("#ff8a3d"), "MODES", Color(0.32, 0.14, 0.28, 0.92), false)
+	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(70, 74), Color("#ff8a3d"), "MODES", Color(0.32, 0.14, 0.28, 0.92), false)
 	mode_btn.pressed.connect(func(): _toggle_drawer("modes"))
 	tabs.add_child(mode_btn)
 
-	_daily_btn = UiTheme.make_icon_button("gift", Vector2(78, 76), Color("#7cf29c"), "DAILY", Color(0.11, 0.34, 0.24, 0.92), false)
+	_daily_btn = UiTheme.make_icon_button("gift", Vector2(70, 74), Color("#7cf29c"), "DAILY", Color(0.11, 0.34, 0.24, 0.92), false)
 	_daily_btn.pressed.connect(func():
-		SaveManager.claim_daily()
+		var won_c: int = SaveManager.claim_daily()
+		if won_c > 0:
+			AudioManager.play_powerup()
 		_refresh_labels()
 	)
 	tabs.add_child(_daily_btn)
@@ -229,32 +256,48 @@ func _setup_arcade_hud() -> void:
 	_play_btn.pressed.connect(_on_play_pressed)
 	root.add_child(_play_btn)
 
-	# Right Slide-In Drawer for Garage / Worlds / Modes (updates LIVE 3D scene!)
+	# Right Slide-In Drawer for Style / Garage / Worlds / Modes (updates LIVE 3D scene!)
 	_drawer_panel = PanelContainer.new()
 	_drawer_panel.visible = false
 	_drawer_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	_drawer_panel.position = Vector2(-366, -195)
-	_drawer_panel.custom_minimum_size = Vector2(340, 390)
-	_drawer_panel.size = Vector2(340, 390)
+	_drawer_panel.position = Vector2(-372, -205)
+	_drawer_panel.custom_minimum_size = Vector2(348, 396)
+	_drawer_panel.size = Vector2(348, 396)
 	UiTheme.style_modal_panel(_drawer_panel)
 	root.add_child(_drawer_panel)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(290, 340)
+	scroll.custom_minimum_size = Vector2(298, 348)
 	_drawer_panel.add_child(scroll)
 	_drawer_list = VBoxContainer.new()
-	_drawer_list.add_theme_constant_override("separation", 10)
+	_drawer_list.add_theme_constant_override("separation", 9)
 	_drawer_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_drawer_list)
 
 
 func _process(delta: float) -> void:
-	_showcase_t += minf(delta, 0.05)
-	# Gentle alive camera breathing sway + Sheru Bhai idle wave!
+	var dt: float = minf(delta, 0.05)
+	_showcase_t += dt
+	# Gentle alive camera breathing sway + Sheru Bhai idle wave & live equip pop!
 	if _camera:
-		_camera.position.x = 0.35 + sin(_showcase_t * 0.55) * 0.42
-		_camera.position.y = 2.35 + sin(_showcase_t * 0.9) * 0.08
-		_camera.look_at(Vector3(0.0, 1.48, -5.5), Vector3.UP)
+		var look_x: float = -0.75 if (_drawer_panel.visible and _drawer_kind == "style") else 0.0
+		var cam_x: float = (-0.55 if (_drawer_panel.visible and _drawer_kind == "style") else 0.35) + sin(_showcase_t * 0.55) * 0.36
+		_camera.position.x = lerpf(_camera.position.x, cam_x, 1.0 - exp(-5.0 * dt))
+		_camera.position.y = 2.32 + sin(_showcase_t * 0.9) * 0.07
+		_camera.look_at(Vector3(look_x, 1.48, -5.0), Vector3.UP)
+	if _hero_data.has("root"):
+		var hroot: Node3D = _hero_data["root"] as Node3D
+		if hroot:
+			if _hero_pop > 0.0:
+				_hero_pop = maxf(0.0, _hero_pop - dt * 3.8)
+				var s_pop: float = 1.0 + sin(_hero_pop * PI) * 0.14
+				hroot.scale = Vector3(s_pop, s_pop, s_pop)
+			else:
+				hroot.scale = Vector3.ONE
+			if _drawer_panel.visible and _drawer_kind == "style":
+				hroot.rotation_degrees.y = 162.0 + sin(_showcase_t * 1.1) * 32.0
+			else:
+				hroot.rotation_degrees.y = lerpf(hroot.rotation_degrees.y, 162.0, 1.0 - exp(-5.0 * dt))
 	if not bool(_hero_data.get("is_custom", true)):
 		var arm_r: Node3D = _hero_data["arm_r"] as Node3D
 		var arm_l: Node3D = _hero_data["arm_l"] as Node3D
@@ -269,8 +312,9 @@ func _process(delta: float) -> void:
 	if _daily_btn:
 		_daily_btn.pulse_amount = fmod(_showcase_t * 1.5, 1.0) if SaveManager.can_claim_daily() else 0.0
 		_daily_btn.queue_redraw()
-	if _play_btn and not _play_btn.disabled:
-		var ps: float = 1.0 + sin(_showcase_t * 3.4) * 0.03
+	if _play_btn and not _play_btn.disabled and not _play_btn.is_pressed():
+		_play_btn.pivot_offset = _play_btn.size * 0.5
+		var ps: float = 1.0 + sin(_showcase_t * 3.4) * 0.032
 		_play_btn.scale = Vector2(ps, ps)
 
 
@@ -278,6 +322,19 @@ func _on_play_pressed() -> void:
 	_play_btn.disabled = true
 	_play_btn.text = "GO!"
 	PerfManager.load_scene_async("res://scenes/game.tscn")
+
+
+func _toggle_mute() -> void:
+	var muted: bool = not bool(SaveManager.data["settings"]["muted"])
+	SaveManager.data["settings"]["muted"] = muted
+	SaveManager.persist()
+	if muted:
+		AudioManager.set_bgm_mode("off")
+	else:
+		AudioManager.set_bgm_mode("menu")
+	if _sound_btn:
+		_sound_btn.icon_kind = "sound_off" if muted else "sound_on"
+		_sound_btn.queue_redraw()
 
 
 func _cycle_quality() -> void:
@@ -316,37 +373,161 @@ func _rebuild_drawer() -> void:
 	title.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
 	_drawer_list.add_child(title)
 
-	if _drawer_kind == "garage":
+	if _drawer_kind == "style":
+		title.text = "SHERU STYLE"
+		var cat_row := HBoxContainer.new()
+		cat_row.add_theme_constant_override("separation", 6)
+		_drawer_list.add_child(cat_row)
+		for cat_pair in [["suits", "SUITS"], ["shades", "SHADES"], ["sneakers", "SHOES"]]:
+			var cid: String = str(cat_pair[0])
+			var clbl: String = str(cat_pair[1])
+			var cbtn := Button.new()
+			cbtn.text = clbl
+			cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if _style_tab == cid:
+				UiTheme.style_gold_cta(cbtn, 10, 12)
+			else:
+				UiTheme.style_glass_button(cbtn, UiTheme.COLOR_PURPLE, 10, 12, 6, 8)
+			cbtn.pressed.connect(func():
+				_style_tab = cid
+				_rebuild_drawer()
+			)
+			cat_row.add_child(cbtn)
+
+		var catalog: Array[Dictionary] = GameData.SUITS
+		var sel_key: String = "selected_suit"
+		var unl_key: String = "unlocked_suits"
+		var fallback_id: String = "suit_white"
+		if _style_tab == "shades":
+			catalog = GameData.SHADES
+			sel_key = "selected_shades"
+			unl_key = "unlocked_shades"
+			fallback_id = "shade_aviator"
+		elif _style_tab == "sneakers":
+			catalog = GameData.SNEAKERS
+			sel_key = "selected_sneakers"
+			unl_key = "unlocked_sneakers"
+			fallback_id = "shoe_gold"
+
+		var unlocked_list: Array = SaveManager.data.get(unl_key, [fallback_id])
+		var active_id: String = str(SaveManager.data.get(sel_key, fallback_id))
+		for item in catalog:
+			var iid: String = str(item["id"])
+			var owned: bool = unlocked_list.has(iid)
+			var equipped: bool = (active_id == iid)
+			var price: int = int(item["price"])
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			_drawer_list.add_child(row)
+
+			var swatch := ColorRect.new()
+			swatch.color = Color(str(item["hex"]))
+			swatch.custom_minimum_size = Vector2(28, 44)
+			row.add_child(swatch)
+
+			var btn := Button.new()
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.custom_minimum_size = Vector2(210, 46)
+			if equipped:
+				btn.text = "%s (ON)" % str(item["name"])
+				UiTheme.style_gold_cta(btn, 12, 13)
+			elif owned:
+				btn.text = str(item["name"])
+				UiTheme.style_glass_button(btn, UiTheme.COLOR_CYAN, 12, 13)
+			else:
+				btn.text = "%s  ·  %d" % [str(item["name"]), price]
+				UiTheme.style_glass_button(btn, UiTheme.COLOR_ORANGE, 12, 13)
+			btn.pressed.connect(func():
+				var cur_unlocked: Array = SaveManager.data.get(unl_key, [fallback_id])
+				if cur_unlocked.has(iid):
+					SaveManager.data[sel_key] = iid
+					SaveManager.persist()
+					AudioManager.play_powerup()
+					_spawn_hero_lion(_stage)
+				elif int(SaveManager.data["coins"]) >= price:
+					SaveManager.data["coins"] = int(SaveManager.data["coins"]) - price
+					cur_unlocked.append(iid)
+					SaveManager.data[unl_key] = cur_unlocked
+					SaveManager.data[sel_key] = iid
+					SaveManager.persist()
+					AudioManager.play_powerup()
+					_spawn_hero_lion(_stage)
+				else:
+					AudioManager.play_stumble()
+				_refresh_labels()
+				_rebuild_drawer()
+			)
+			row.add_child(btn)
+	elif _drawer_kind == "garage":
 		title.text = "GARAGE"
 		for v in GameData.VEHICLES:
 			var vid: String = str(v["id"])
 			var owned: bool = SaveManager.data["unlocked_vehicles"].has(vid)
 			var equipped: bool = (str(SaveManager.data["selected_vehicle"]) == vid)
 			var btn := Button.new()
-			btn.custom_minimum_size = Vector2(260, 50)
+			btn.custom_minimum_size = Vector2(260, 46)
 			if equipped:
 				btn.text = "%s (ON)" % str(v["name"])
-				UiTheme.style_gold_cta(btn, 12, 14)
+				UiTheme.style_gold_cta(btn, 12, 13)
 			elif owned:
 				btn.text = str(v["name"])
-				UiTheme.style_glass_button(btn, UiTheme.COLOR_CYAN, 12, 14)
+				UiTheme.style_glass_button(btn, UiTheme.COLOR_CYAN, 12, 13)
 			else:
 				btn.text = "%s  ·  %d" % [str(v["name"]), int(v["price"])]
-				UiTheme.style_glass_button(btn, UiTheme.COLOR_ORANGE, 12, 14)
+				UiTheme.style_glass_button(btn, UiTheme.COLOR_ORANGE, 12, 13)
 			btn.pressed.connect(func():
 				if owned:
 					SaveManager.data["selected_vehicle"] = vid
 					SaveManager.persist()
+					AudioManager.play_powerup()
 				elif int(SaveManager.data["coins"]) >= int(v["price"]):
 					SaveManager.data["coins"] = int(SaveManager.data["coins"]) - int(v["price"])
 					SaveManager.data["unlocked_vehicles"].append(vid)
 					SaveManager.data["selected_vehicle"] = vid
 					SaveManager.persist()
-				_spawn_hero_car(_world.get_parent())
+					AudioManager.play_powerup()
+				else:
+					AudioManager.play_stumble()
+				_spawn_hero_car(_stage)
 				_refresh_labels()
 				_rebuild_drawer()
 			)
 			_drawer_list.add_child(btn)
+
+		# Live Car Paint Swatches!
+		var paint_lbl := Label.new()
+		paint_lbl.text = "PAINT COLOR"
+		paint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		paint_lbl.add_theme_font_size_override("font_size", 14)
+		paint_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
+		_drawer_list.add_child(paint_lbl)
+
+		var swatch_row := HBoxContainer.new()
+		swatch_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		swatch_row.add_theme_constant_override("separation", 6)
+		_drawer_list.add_child(swatch_row)
+		var sel_vid: String = str(SaveManager.data["selected_vehicle"])
+		for sw in GameData.PAINT_SWATCHES:
+			var shex: String = str(sw["hex"])
+			var sbtn := Button.new()
+			sbtn.custom_minimum_size = Vector2(36, 36)
+			sbtn.text = ""
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(shex)
+			sb.border_color = Color.WHITE if str(SaveManager.data["vehicle_paints"].get(sel_vid, "")) == shex else UiTheme.COLOR_OUTLINE
+			sb.set_border_width_all(3)
+			sb.set_corner_radius_all(18)
+			sbtn.add_theme_stylebox_override("normal", sb)
+			sbtn.add_theme_stylebox_override("hover", sb)
+			sbtn.add_theme_stylebox_override("pressed", sb)
+			UiTheme.attach_juice(sbtn, 16)
+			sbtn.pressed.connect(func():
+				SaveManager.data["vehicle_paints"][sel_vid] = shex
+				SaveManager.persist()
+				_spawn_hero_car(_stage)
+				_rebuild_drawer()
+			)
+			swatch_row.add_child(sbtn)
 	elif _drawer_kind == "worlds":
 		title.text = "WORLDS"
 		for bid in GameData.BIOME_ORDER:
