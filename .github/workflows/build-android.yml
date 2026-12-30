@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.3
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout Repository
@@ -26,7 +29,7 @@ jobs:
 
       - name: Configure Godot 4.3 Export Templates, JDK & Android SDK
         run: |
-          set -euo pipefail
+          set -eu
           TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
           ROOT_TEMPLATES="/root/.local/share/godot/export_templates/4.3.stable"
           mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
@@ -73,7 +76,7 @@ jobs:
 
           # Locate Android SDK
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          for cand in "$SDK_PATH" /usr/lib/android-sdk /opt/android-sdk /root/android-sdk /root/Android/Sdk; do
+          for cand in "$SDK_PATH" /usr/lib/android-sdk /android-sdk /opt/android-sdk /root/android-sdk /root/Android/Sdk; do
             if [ -n "$cand" ] && [ -d "$cand" ]; then
               SDK_PATH="$cand"
               break
@@ -108,9 +111,11 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-          # Also mirror into /root/.config/godot if writable
-          mkdir -p /root/.config/godot || true
-          cp "$HOME/.config/godot/editor_settings-4.3.tres" /root/.config/godot/editor_settings-4.3.tres || true
+          # Also mirror into /root/.config/godot if HOME differs and /root is writable
+          if [ "$HOME" != "/root" ]; then
+            mkdir -p /root/.config/godot || true
+            cp "$HOME/.config/godot/editor_settings-4.3.tres" /root/.config/godot/editor_settings-4.3.tres || true
+          fi
 
       - name: Restore Optional Release Keystore (if configured in GitHub Secrets)
         id: keystore
