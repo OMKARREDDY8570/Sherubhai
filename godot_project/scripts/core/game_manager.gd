@@ -1,19 +1,18 @@
 extends Node3D
 
-# Master 60 FPS Hybrid Endless Runner + Luxury Third-Person Driving Controller
-# Includes:
-#  - Sculpted animated Sheru Bhai white lion (auto-replaced if res://assets/models/sheru_bhai.glb exists)
-#  - Sculpted luxury supercar & Mumbai/Indian traffic variety (auto-replaced if <vehicle_id>.glb exists)
-#  - Vector-drawn circular mobile arcade buttons (zero plain grey Godot boxes!)
-#  - Object pooling + shared materials/meshes (low draw calls & zero runtime GC churn)
-#  - Thermal Performance Management listener (PerfManager)
+# Master 60 FPS Subway Surfers-style Hybrid Runner + Luxury Driving Controller
+# Features:
+#  - Shared ActorFactory Sheru Bhai white lion & neon-trimmed supercar (auto-loads .glb overrides!)
+#  - Real road challenges: Mumbai BEST Buses, Jump Barriers (+ curved coin arcs), Slide Gates, Traffic & Speed Boost Pads
+#  - Glowing spinning buff pickups (Magnet, Jetpack, 2x Aura, Shield, Super Nitro, Bodyguard Squad, Escape)
+#  - Object pooling, shared GPU materials/meshes, Thermal Performance Management & 60 FPS frame pacing
 
 var _world: WorldStreamer
 var _camera: Camera3D
 var _sun_light: DirectionalLight3D
 var _world_env: WorldEnvironment
 
-# Shared cached materials & meshes (Efficient Asset Loading / zero duplicate GPU resources)
+# Shared cached materials & meshes
 var _mat_coin: StandardMaterial3D
 var _mat_tire: StandardMaterial3D
 var _mat_rim: StandardMaterial3D
@@ -21,16 +20,21 @@ var _mat_glass: StandardMaterial3D
 var _mat_tail: StandardMaterial3D
 var _mat_head: StandardMaterial3D
 var _mat_flame: StandardMaterial3D
-var _mat_dark_trim: StandardMaterial3D
+var _mat_trim: StandardMaterial3D
 var _mesh_coin: CylinderMesh
 var _mesh_powerup: SphereMesh
+var _mesh_halo: TorusMesh
 var _mesh_wheel: CylinderMesh
 var _mesh_rim: CylinderMesh
 
-# Object pools (eliminates runtime instantiate/queue_free hitches on mobile!)
+# Object pools (zero runtime GC churn!)
 var _coin_pool: Array[MeshInstance3D] = []
-var _powerup_pool: Array[MeshInstance3D] = []
-var _obstacle_pool: Array[Node3D] = []
+var _powerup_pool: Array[Node3D] = []
+var _car_pool: Array[Node3D] = []
+var _bus_pool: Array[Node3D] = []
+var _barrier_pool: Array[Node3D] = []
+var _gate_pool: Array[Node3D] = []
+var _boost_pool: Array[Node3D] = []
 
 var _runner_node: Node3D
 var _runner_arm_l: Node3D
@@ -52,10 +56,10 @@ var _bodyguards: Array[Node3D] = []
 
 # Runtime state
 var _mode: String = "endless_rush"
-var _phase: String = "running" # "running" or "driving"
+var _phase: String = "running"
 var _biome: String = "mumbai_marine"
 var _weather: String = "sunset"
-var _camera_mode: int = 0 # 0=chase, 1=hood, 2=cockpit, 3=cinematic
+var _camera_mode: int = 0
 
 var _lane: int = 1
 var _player_x: float = 0.0
@@ -67,13 +71,14 @@ var _slide_timer: float = 0.0
 var _coyote_timer: float = 0.1
 var _jump_buffer: float = 0.0
 var _run_cycle: float = 0.0
+var _boost_timer: float = 0.0
 
-var _speed_ms: float = 20.0
+var _speed_ms: float = 21.0
 var _vehicle_yaw: float = 0.0
 var _vehicle_roll: float = 0.0
-var _nitro: float = 70.0
+var _nitro: float = 75.0
 var _fuel: float = 100.0
-var _vehicle_charge: float = 55.0
+var _vehicle_charge: float = 60.0
 var _is_drifting: bool = false
 var _is_nitro_active: bool = false
 var _drift_score: float = 0.0
@@ -98,18 +103,18 @@ var _elapsed: float = 0.0
 var _paused: bool = false
 var _finished: bool = false
 
-# Input flags
+# Touch flags
 var _touch_start: Vector2 = Vector2.ZERO
 var _touch_left: bool = false
 var _touch_right: bool = false
 var _touch_drift: bool = false
 var _touch_nitro: bool = false
 
-# HUD Controls
+# HUD
 var _score_lbl: Label
 var _coins_lbl: Label
-var _info_lbl: Label
 var _health_lbl: Label
+var _info_lbl: Label
 var _speed_lbl: Label
 var _nitro_bar: ProgressBar
 var _fuel_bar: ProgressBar
@@ -126,7 +131,6 @@ var _pause_panel: PanelContainer
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_stats: Label
-var _touch_overlay: Control
 
 
 func _ready() -> void:
@@ -146,10 +150,10 @@ func _ready() -> void:
 	_world.apply_biome_and_weather(_biome, _weather)
 	PerfManager.thermal_tier_changed.connect(_on_thermal_tier_changed)
 
-	_spawn_coin_line(1, -20.0, 6, 0.95)
-	_spawn_obstacle_row(-64.0)
-	_spawn_obstacle_row(-100.0)
-	_spawn_obstacle_row(-136.0)
+	_spawn_coin_arc(1, -24.0, 5, 0.95, 0.0)
+	_spawn_challenge_row(-60.0)
+	_spawn_challenge_row(-96.0)
+	_spawn_challenge_row(-132.0)
 	if _mode == "street_race":
 		_spawn_rivals()
 
@@ -157,74 +161,61 @@ func _ready() -> void:
 
 
 func _on_thermal_tier_changed(tier: int, _scale_val: float, _label: String) -> void:
-	# Drop real-time directional shadows if GPU warms up / dips under target FPS
 	if _sun_light:
 		_sun_light.shadow_enabled = (tier == 0 and str(SaveManager.data["settings"]["graphics"]) == "high")
 
 
 func _init_shared_assets() -> void:
 	_mat_coin = StandardMaterial3D.new()
-	_mat_coin.albedo_color = Color("#ffcf40")
+	_mat_coin.albedo_color = Color("#ffd43b")
 	_mat_coin.metallic = 0.92
-	_mat_coin.roughness = 0.16
+	_mat_coin.roughness = 0.14
 	_mat_coin.emission_enabled = true
-	_mat_coin.emission = Color("#a86d00")
-	_mat_coin.emission_energy_multiplier = 0.85
+	_mat_coin.emission = Color("#b87d00")
+	_mat_coin.emission_energy_multiplier = 0.9
 
 	_mat_tire = StandardMaterial3D.new()
 	_mat_tire.albedo_color = Color("#16171d")
-	_mat_tire.roughness = 0.88
-
 	_mat_rim = StandardMaterial3D.new()
-	_mat_rim.albedo_color = Color("#e8edf5")
+	_mat_rim.albedo_color = Color("#eef2f8")
 	_mat_rim.metallic = 0.92
-	_mat_rim.roughness = 0.2
-
 	_mat_glass = StandardMaterial3D.new()
 	_mat_glass.albedo_color = Color("#0f1a29")
 	_mat_glass.roughness = 0.08
 	_mat_glass.metallic = 0.72
-
 	_mat_tail = StandardMaterial3D.new()
 	_mat_tail.albedo_color = Color("#ff2424")
 	_mat_tail.emission_enabled = true
 	_mat_tail.emission = Color("#ff1e1e")
 	_mat_tail.emission_energy_multiplier = 2.8
-
 	_mat_head = StandardMaterial3D.new()
 	_mat_head.albedo_color = Color("#fff6d4")
 	_mat_head.emission_enabled = true
 	_mat_head.emission = Color("#ffe59e")
 	_mat_head.emission_energy_multiplier = 2.2
-
 	_mat_flame = StandardMaterial3D.new()
 	_mat_flame.albedo_color = Color("#38bdf8")
 	_mat_flame.emission_enabled = true
 	_mat_flame.emission = Color("#0ea5e9")
 	_mat_flame.emission_energy_multiplier = 3.5
-
-	_mat_dark_trim = StandardMaterial3D.new()
-	_mat_dark_trim.albedo_color = Color("#151821")
-	_mat_dark_trim.roughness = 0.45
-	_mat_dark_trim.metallic = 0.4
+	_mat_trim = StandardMaterial3D.new()
+	_mat_trim.albedo_color = Color("#151821")
 
 	_mesh_coin = CylinderMesh.new()
-	_mesh_coin.top_radius = 0.44
-	_mesh_coin.bottom_radius = 0.44
+	_mesh_coin.top_radius = 0.45
+	_mesh_coin.bottom_radius = 0.45
 	_mesh_coin.height = 0.14
 	_mesh_coin.radial_segments = 14
-
 	_mesh_powerup = SphereMesh.new()
 	_mesh_powerup.radius = 0.56
-	_mesh_powerup.radial_segments = 12
-	_mesh_powerup.rings = 8
-
+	_mesh_halo = TorusMesh.new()
+	_mesh_halo.inner_radius = 0.72
+	_mesh_halo.outer_radius = 0.84
 	_mesh_wheel = CylinderMesh.new()
 	_mesh_wheel.top_radius = 0.38
 	_mesh_wheel.bottom_radius = 0.38
 	_mesh_wheel.height = 0.30
 	_mesh_wheel.radial_segments = 14
-
 	_mesh_rim = CylinderMesh.new()
 	_mesh_rim.top_radius = 0.24
 	_mesh_rim.bottom_radius = 0.24
@@ -233,7 +224,7 @@ func _init_shared_assets() -> void:
 
 
 func _prewarm_pools() -> void:
-	for i in range(28):
+	for i in range(36):
 		var cm := MeshInstance3D.new()
 		cm.mesh = _mesh_coin
 		cm.material_override = _mat_coin
@@ -243,27 +234,55 @@ func _prewarm_pools() -> void:
 		_coin_pool.append(cm)
 
 	for i in range(6):
-		var pm := MeshInstance3D.new()
-		pm.mesh = _mesh_powerup
-		pm.visible = false
-		add_child(pm)
-		_powerup_pool.append(pm)
+		var grp := Node3D.new()
+		var orb := MeshInstance3D.new()
+		orb.name = "Orb"
+		orb.mesh = _mesh_powerup
+		grp.add_child(orb)
+		var halo := MeshInstance3D.new()
+		halo.name = "Halo"
+		halo.mesh = _mesh_halo
+		halo.rotation_degrees.x = 90.0
+		grp.add_child(halo)
+		grp.visible = false
+		add_child(grp)
+		_powerup_pool.append(grp)
 
-	var traffic_colors: Array[Color] = [
-		Color("#e5b23a"), # Mumbai Kaali-Peeli style taxi gold
-		Color("#c92a2a"), # Ruby sports sedan
-		Color("#1e4ea8"), # Marine Cobalt
-		Color("#f5f2ea"), # Pearl SUV
-		Color("#136f4f"), # Emerald coupe
-	]
-	for i in range(12):
-		var is_taxi: bool = (i % 4 == 0)
-		var car_col: Color = Color("#18191e") if is_taxi else traffic_colors[i % traffic_colors.size()]
-		var roof_col: Color = Color("#f5c242") if is_taxi else car_col
-		var obs: Node3D = _build_stylized_car(car_col, roof_col, false, false)
-		obs.visible = false
-		add_child(obs)
-		_obstacle_pool.append(obs)
+	var car_cols: Array[Color] = [Color("#f5c242"), Color("#e11d48"), Color("#2563eb"), Color("#f8fafc"), Color("#16a34a")]
+	for i in range(10):
+		var taxi: bool = (i % 3 == 0)
+		var col: Color = Color("#18191f") if taxi else car_cols[i % car_cols.size()]
+		var roof: Color = Color("#ffd43b") if taxi else col
+		var built: Dictionary = ActorFactory.build_stylized_car(col, roof, false, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
+		var node: Node3D = built["root"] as Node3D
+		node.visible = false
+		add_child(node)
+		_car_pool.append(node)
+
+	var bus_cols: Array[Color] = [Color("#dc2626"), Color("#0284c7"), Color("#16a34a")]
+	for i in range(5):
+		var bus: Node3D = ActorFactory.build_bus_obstacle(bus_cols[i % bus_cols.size()], _mat_glass, _mat_tire, _mat_head, _mat_tail)
+		bus.visible = false
+		add_child(bus)
+		_bus_pool.append(bus)
+
+	for i in range(5):
+		var bar: Node3D = ActorFactory.build_jump_barrier()
+		bar.visible = false
+		add_child(bar)
+		_barrier_pool.append(bar)
+
+	for i in range(5):
+		var gate: Node3D = ActorFactory.build_slide_gate()
+		gate.visible = false
+		add_child(gate)
+		_gate_pool.append(gate)
+
+	for i in range(4):
+		var bp: Node3D = ActorFactory.build_boost_pad()
+		bp.visible = false
+		add_child(bp)
+		_boost_pool.append(bp)
 
 
 func _setup_environment() -> void:
@@ -271,10 +290,10 @@ func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.fog_enabled = true
-	env.fog_density = 0.0032
+	env.fog_density = 0.0020
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 0.85
 	_world_env.environment = env
 	add_child(_world_env)
 
@@ -284,7 +303,7 @@ func _setup_environment() -> void:
 	add_child(_sun_light)
 
 	_camera = Camera3D.new()
-	_camera.fov = 62.0
+	_camera.fov = 64.0
 	_camera.position = Vector3(0.0, 3.2, 6.8)
 	add_child(_camera)
 
@@ -293,401 +312,51 @@ func _setup_environment() -> void:
 	_world.setup(_sun_light, _world_env)
 
 
-func _try_load_glb(res_path: String) -> Node3D:
-	if ResourceLoader.exists(res_path):
-		var packed: PackedScene = load(res_path) as PackedScene
-		if packed:
-			return packed.instantiate() as Node3D
-	return null
-
-
 func _setup_actors() -> void:
-	# 1. Sheru Bhai (auto-loads res://assets/models/sheru_bhai.glb if dropped in!)
-	var custom_lion: Node3D = _try_load_glb("res://assets/models/sheru_bhai.glb")
-	if custom_lion:
-		_runner_node = custom_lion
-		_runner_is_custom = true
-	else:
-		_runner_node = _build_sculpted_sheru_bhai()
+	var hero: Dictionary = ActorFactory.build_sheru_bhai()
+	_runner_node = hero["root"] as Node3D
+	_runner_arm_l = hero["arm_l"] as Node3D
+	_runner_arm_r = hero["arm_r"] as Node3D
+	_runner_leg_l = hero["leg_l"] as Node3D
+	_runner_leg_r = hero["leg_r"] as Node3D
+	_runner_tail = hero["tail"] as Node3D
+	_runner_is_custom = bool(hero["is_custom"])
 	add_child(_runner_node)
 
-	# 2. Player Luxury Vehicle (auto-loads res://assets/models/<vehicle_id>.glb if dropped in!)
 	var vid: String = str(SaveManager.data["selected_vehicle"])
-	var custom_car: Node3D = _try_load_glb("res://assets/models/%s.glb" % vid)
+	var custom_car: Node3D = ActorFactory.try_load_glb("res://assets/models/%s.glb" % vid)
 	if custom_car:
 		_vehicle_node = custom_car
 		_vehicle_is_custom = true
 	else:
 		var paint_hex: String = str(SaveManager.data["vehicle_paints"].get(vid, "#f5f2ea"))
-		_vehicle_node = _build_stylized_car(Color(paint_hex), Color(paint_hex), true, true)
+		var built: Dictionary = ActorFactory.build_stylized_car(Color(paint_hex), Color(paint_hex), true, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
+		_vehicle_node = built["root"] as Node3D
+		_vehicle_wheels = built["wheels"]
+		for ex in [-0.46, 0.46]:
+			var flame := MeshInstance3D.new()
+			var fm := CylinderMesh.new()
+			fm.top_radius = 0.02
+			fm.bottom_radius = 0.14
+			fm.height = 1.25
+			fm.radial_segments = 10
+			flame.mesh = fm
+			flame.material_override = _mat_flame
+			flame.rotation_degrees.x = 90.0
+			flame.position = Vector3(float(ex), 0.40, 3.0)
+			flame.visible = false
+			_vehicle_node.add_child(flame)
+			_vehicle_flames.append(flame)
 	add_child(_vehicle_node)
 
-	# 3. Bodyguard Squad Escort SUVs
 	for i in range(2):
-		var bg: Node3D = _build_stylized_car(Color("#12141a"), Color("#12141a"), false, false)
+		var bg_built: Dictionary = ActorFactory.build_stylized_car(Color("#12141a"), Color("#12141a"), false, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
+		var bg: Node3D = bg_built["root"] as Node3D
 		bg.visible = false
 		add_child(bg)
 		_bodyguards.append(bg)
 
 	_sync_actor_visibility()
-
-
-func _build_sculpted_sheru_bhai() -> Node3D:
-	# Stylized, unmistakable anthropomorphic WHITE LION in a tailored white billionaire suit
-	# with layered fluffy mane, ears, tail, arms, gold watch, heavy gold chain, and animated limbs!
-	var grp := Node3D.new()
-
-	var fur := StandardMaterial3D.new()
-	fur.albedo_color = Color("#f7f2e8")
-	fur.roughness = 0.82
-
-	var mane := StandardMaterial3D.new()
-	mane.albedo_color = Color("#efe1c6")
-	mane.roughness = 0.9
-
-	var suit := StandardMaterial3D.new()
-	suit.albedo_color = Color("#ffffff")
-	suit.roughness = 0.42
-
-	var gold := StandardMaterial3D.new()
-	gold.albedo_color = Color("#f5c242")
-	gold.metallic = 0.94
-	gold.roughness = 0.18
-	gold.emission_enabled = true
-	gold.emission = Color("#6b4a08")
-
-	var shirt := StandardMaterial3D.new()
-	shirt.albedo_color = Color("#181c26")
-	shirt.roughness = 0.5
-
-	var shoe_mat := StandardMaterial3D.new()
-	shoe_mat.albedo_color = Color("#16181f")
-	shoe_mat.roughness = 0.25
-
-	# Broad tailored torso / white blazer
-	var torso := MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(0.72, 0.78, 0.36)
-	torso.mesh = tm
-	torso.material_override = suit
-	torso.position = Vector3(0.0, 1.18, 0.0)
-	grp.add_child(torso)
-
-	# Tailored shoulder pads
-	for sx in [-0.36, 0.36]:
-		var sh := MeshInstance3D.new()
-		var shm := SphereMesh.new()
-		shm.radius = 0.16
-		sh.mesh = shm
-		sh.material_override = suit
-		sh.position = Vector3(float(sx), 1.48, 0.0)
-		grp.add_child(sh)
-
-	# Belt with gold buckle
-	var belt := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.68, 0.10, 0.38)
-	belt.mesh = bm
-	belt.material_override = shirt
-	belt.position = Vector3(0.0, 0.80, 0.0)
-	grp.add_child(belt)
-
-	var buckle := MeshInstance3D.new()
-	var bkm := BoxMesh.new()
-	bkm.size = Vector3(0.18, 0.10, 0.06)
-	buckle.mesh = bkm
-	buckle.material_override = gold
-	buckle.position = Vector3(0.0, 0.80, 0.19)
-	grp.add_child(buckle)
-
-	# Full sculpted LION MANE (reads unmistakably as a roaring lion from behind!)
-	var mane_core := MeshInstance3D.new()
-	var mcm := SphereMesh.new()
-	mcm.radius = 0.38
-	mane_core.mesh = mcm
-	mane_core.material_override = mane
-	mane_core.scale = Vector3(1.12, 1.08, 0.92)
-	mane_core.position = Vector3(0.0, 1.88, 0.04)
-	grp.add_child(mane_core)
-
-	# Sculpted radial mane tufts
-	for k in range(8):
-		var ang: float = float(k) * TAU / 8.0
-		var tuft := MeshInstance3D.new()
-		var tfm := SphereMesh.new()
-		tfm.radius = 0.17
-		tuft.mesh = tfm
-		tuft.material_override = mane if k % 2 == 0 else fur
-		tuft.position = Vector3(cos(ang) * 0.28, 1.88 + sin(ang) * 0.27, 0.14)
-		grp.add_child(tuft)
-
-	# Lion Head
-	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.25
-	head.mesh = hm
-	head.material_override = fur
-	head.position = Vector3(0.0, 1.89, -0.09)
-	grp.add_child(head)
-
-	# Rounded Lion Ears
-	for ex in [-0.21, 0.21]:
-		var ear := MeshInstance3D.new()
-		var em := SphereMesh.new()
-		em.radius = 0.095
-		ear.mesh = em
-		ear.material_override = fur
-		ear.position = Vector3(float(ex), 2.13, -0.02)
-		grp.add_child(ear)
-
-	# Heavy Gold Chain Collar (wraps around both front and back!)
-	var chain := MeshInstance3D.new()
-	var chm := TorusMesh.new()
-	chm.inner_radius = 0.18
-	chm.outer_radius = 0.23
-	chain.mesh = chm
-	chain.material_override = gold
-	chain.position = Vector3(0.0, 1.56, 0.0)
-	chain.rotation_degrees.x = 18.0
-	grp.add_child(chain)
-
-	# Aviator sunglasses (front side facing travel direction -Z)
-	var shades := MeshInstance3D.new()
-	var sgm := BoxMesh.new()
-	sgm.size = Vector3(0.38, 0.11, 0.08)
-	shades.mesh = sgm
-	shades.material_override = _mat_dark_trim
-	shades.position = Vector3(0.0, 1.92, -0.32)
-	grp.add_child(shades)
-
-	# Animated Arms (with gold watch on left wrist!)
-	_runner_arm_l = Node3D.new()
-	_runner_arm_l.position = Vector3(-0.44, 1.46, 0.0)
-	var al := MeshInstance3D.new()
-	var alm := CapsuleMesh.new()
-	alm.radius = 0.10
-	alm.height = 0.56
-	al.mesh = alm
-	al.material_override = suit
-	al.position = Vector3(0.0, -0.25, 0.0)
-	_runner_arm_l.add_child(al)
-	var watch := MeshInstance3D.new()
-	var wm := CylinderMesh.new()
-	wm.top_radius = 0.11
-	wm.bottom_radius = 0.11
-	wm.height = 0.07
-	watch.mesh = wm
-	watch.material_override = gold
-	watch.position = Vector3(0.0, -0.44, 0.0)
-	_runner_arm_l.add_child(watch)
-	var paw_l := MeshInstance3D.new()
-	var plm := SphereMesh.new()
-	plm.radius = 0.095
-	paw_l.mesh = plm
-	paw_l.material_override = fur
-	paw_l.position = Vector3(0.0, -0.54, 0.0)
-	_runner_arm_l.add_child(paw_l)
-	grp.add_child(_runner_arm_l)
-
-	_runner_arm_r = Node3D.new()
-	_runner_arm_r.position = Vector3(0.44, 1.46, 0.0)
-	var ar := MeshInstance3D.new()
-	ar.mesh = alm
-	ar.material_override = suit
-	ar.position = Vector3(0.0, -0.25, 0.0)
-	_runner_arm_r.add_child(ar)
-	var paw_r := MeshInstance3D.new()
-	paw_r.mesh = plm
-	paw_r.material_override = fur
-	paw_r.position = Vector3(0.0, -0.54, 0.0)
-	_runner_arm_r.add_child(paw_r)
-	grp.add_child(_runner_arm_r)
-
-	# Animated Legs & Luxury Shoes
-	var leg_mesh := CapsuleMesh.new()
-	leg_mesh.radius = 0.115
-	leg_mesh.height = 0.62
-	var shoe_mesh := BoxMesh.new()
-	shoe_mesh.size = Vector3(0.22, 0.12, 0.36)
-
-	_runner_leg_l = Node3D.new()
-	_runner_leg_l.position = Vector3(-0.19, 0.76, 0.0)
-	var ll := MeshInstance3D.new()
-	ll.mesh = leg_mesh
-	ll.material_override = suit
-	ll.position = Vector3(0.0, -0.32, 0.0)
-	_runner_leg_l.add_child(ll)
-	var sl := MeshInstance3D.new()
-	sl.mesh = shoe_mesh
-	sl.material_override = shoe_mat
-	sl.position = Vector3(0.0, -0.68, -0.06)
-	_runner_leg_l.add_child(sl)
-	grp.add_child(_runner_leg_l)
-
-	_runner_leg_r = Node3D.new()
-	_runner_leg_r.position = Vector3(0.19, 0.76, 0.0)
-	var lr := MeshInstance3D.new()
-	lr.mesh = leg_mesh
-	lr.material_override = suit
-	lr.position = Vector3(0.0, -0.32, 0.0)
-	_runner_leg_r.add_child(lr)
-	var sr := MeshInstance3D.new()
-	sr.mesh = shoe_mesh
-	sr.material_override = shoe_mat
-	sr.position = Vector3(0.0, -0.68, -0.06)
-	_runner_leg_r.add_child(sr)
-	grp.add_child(_runner_leg_r)
-
-	# Swaying Lion Tail with dark tuft
-	_runner_tail = Node3D.new()
-	_runner_tail.position = Vector3(0.0, 0.86, 0.22)
-	var tail_rod := MeshInstance3D.new()
-	var trm := CylinderMesh.new()
-	trm.top_radius = 0.035
-	trm.bottom_radius = 0.048
-	trm.height = 0.62
-	tail_rod.mesh = trm
-	tail_rod.material_override = fur
-	tail_rod.position = Vector3(0.0, -0.18, 0.22)
-	tail_rod.rotation_degrees.x = 58.0
-	_runner_tail.add_child(tail_rod)
-	var tuft_end := MeshInstance3D.new()
-	var tem := SphereMesh.new()
-	tem.radius = 0.09
-	tuft_end.mesh = tem
-	tuft_end.material_override = mane
-	tuft_end.position = Vector3(0.0, -0.33, 0.48)
-	_runner_tail.add_child(tuft_end)
-	grp.add_child(_runner_tail)
-
-	return grp
-
-
-func _build_stylized_car(body_color: Color, roof_color: Color, is_player: bool, has_wing: bool) -> Node3D:
-	var grp := Node3D.new()
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = body_color
-	paint.metallic = 0.78
-	paint.roughness = 0.18
-	paint.clearcoat_enabled = true
-	paint.clearcoat = 1.0
-
-	var roof_paint := paint if roof_color == body_color else StandardMaterial3D.new()
-	if roof_color != body_color:
-		roof_paint.albedo_color = roof_color
-		roof_paint.metallic = 0.45
-		roof_paint.roughness = 0.28
-
-	# Wide sculpted lower chassis
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(2.12, 0.56, 4.65)
-	body.mesh = bm
-	body.material_override = paint
-	body.position = Vector3(0.0, 0.56, 0.0)
-	grp.add_child(body)
-
-	# Sleek sloped front hood
-	var hood := MeshInstance3D.new()
-	var hm := BoxMesh.new()
-	hm.size = Vector3(1.94, 0.26, 1.45)
-	hood.mesh = hm
-	hood.material_override = paint
-	hood.position = Vector3(0.0, 0.88, -1.25)
-	hood.rotation_degrees.x = 7.0
-	grp.add_child(hood)
-
-	# Aerodynamic tinted glass cabin
-	var cab := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.66, 0.48, 2.05)
-	cab.mesh = cm
-	cab.material_override = _mat_glass
-	cab.position = Vector3(0.0, 1.08, 0.16)
-	grp.add_child(cab)
-
-	# Roof cap (lets Mumbai taxi show yellow roof!)
-	var roof := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(1.56, 0.10, 1.62)
-	roof.mesh = rm
-	roof.material_override = roof_paint
-	roof.position = Vector3(0.0, 1.33, 0.20)
-	grp.add_child(roof)
-
-	# Glowing LED Taillight bar (rear faces camera +Z!)
-	var tail := MeshInstance3D.new()
-	var tlm := BoxMesh.new()
-	tlm.size = Vector3(1.88, 0.12, 0.08)
-	tail.mesh = tlm
-	tail.material_override = _mat_tail
-	tail.position = Vector3(0.0, 0.72, 2.33)
-	grp.add_child(tail)
-
-	# Dual headlights (-Z)
-	for hx in [-0.72, 0.72]:
-		var hl := MeshInstance3D.new()
-		var hlm := BoxMesh.new()
-		hlm.size = Vector3(0.42, 0.12, 0.08)
-		hl.mesh = hlm
-		hl.material_override = _mat_head
-		hl.position = Vector3(float(hx), 0.66, -2.33)
-		grp.add_child(hl)
-
-	# Rear GT Spoiler Wing for Player Supercar
-	if has_wing:
-		var wing := MeshInstance3D.new()
-		var wm_b := BoxMesh.new()
-		wm_b.size = Vector3(2.04, 0.08, 0.42)
-		wing.mesh = wm_b
-		wing.material_override = _mat_dark_trim
-		wing.position = Vector3(0.0, 1.24, 2.08)
-		grp.add_child(wing)
-		for sx in [-0.62, 0.62]:
-			var strut := MeshInstance3D.new()
-			var stm := BoxMesh.new()
-			stm.size = Vector3(0.08, 0.42, 0.22)
-			strut.mesh = stm
-			strut.material_override = _mat_dark_trim
-			strut.position = Vector3(float(sx), 1.02, 2.08)
-			grp.add_child(strut)
-
-	# Twin Exhaust Tips + Dynamic Nitro Flames on player car
-	if is_player:
-		_vehicle_flames.clear()
-		for ex in [-0.46, 0.46]:
-			var flame := MeshInstance3D.new()
-			var fm := CylinderMesh.new()
-			fm.top_radius = 0.02
-			fm.bottom_radius = 0.13
-			fm.height = 1.15
-			fm.radial_segments = 10
-			flame.mesh = fm
-			flame.material_override = _mat_flame
-			flame.rotation_degrees.x = 90.0
-			flame.position = Vector3(float(ex), 0.40, 2.95)
-			flame.visible = false
-			grp.add_child(flame)
-			_vehicle_flames.append(flame)
-
-	# Rimmed Wheels (shared meshes & materials!)
-	if is_player:
-		_vehicle_wheels.clear()
-	for wx in [-1.06, 1.06]:
-		for wz in [-1.42, 1.42]:
-			var w := MeshInstance3D.new()
-			w.mesh = _mesh_wheel
-			w.material_override = _mat_tire
-			w.rotation_degrees.z = 90.0
-			w.position = Vector3(float(wx), 0.38, float(wz))
-			grp.add_child(w)
-			var rim := MeshInstance3D.new()
-			rim.mesh = _mesh_rim
-			rim.material_override = _mat_rim
-			w.add_child(rim)
-			if is_player:
-				_vehicle_wheels.append(w)
-	return grp
 
 
 func _sync_actor_visibility() -> void:
@@ -717,72 +386,66 @@ func _setup_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(root)
 
-	# Top-Left Sleek Gold-Glass Score & Health Card
+	# Top-Left Compact Floating Score Badge
 	var tl_panel := PanelContainer.new()
-	tl_panel.position = Vector2(22, 16)
-	UiTheme.style_hud_panel(tl_panel, Color(0.96, 0.76, 0.26, 0.55), 14, 16, 10)
+	tl_panel.position = Vector2(20, 16)
+	UiTheme.style_hud_panel(tl_panel, UiTheme.COLOR_GOLD, 16, 16, 8)
 	root.add_child(tl_panel)
-
 	var tl := VBoxContainer.new()
-	tl.add_theme_constant_override("separation", 2)
+	tl.add_theme_constant_override("separation", 1)
 	tl_panel.add_child(tl)
-
 	_score_lbl = Label.new()
 	_score_lbl.add_theme_font_size_override("font_size", 28)
 	_score_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	_score_lbl.add_theme_color_override("font_outline_color", UiTheme.COLOR_OUTLINE)
+	_score_lbl.add_theme_constant_override("outline_size", 4)
 	tl.add_child(_score_lbl)
-
 	var sub_row := HBoxContainer.new()
-	sub_row.add_theme_constant_override("separation", 14)
+	sub_row.add_theme_constant_override("separation", 12)
 	tl.add_child(sub_row)
-
 	_coins_lbl = Label.new()
-	_coins_lbl.add_theme_font_size_override("font_size", 16)
+	_coins_lbl.add_theme_font_size_override("font_size", 15)
 	_coins_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
 	sub_row.add_child(_coins_lbl)
-
 	_health_lbl = Label.new()
-	_health_lbl.add_theme_font_size_override("font_size", 16)
-	_health_lbl.add_theme_color_override("font_color", UiTheme.COLOR_RED)
+	_health_lbl.add_theme_font_size_override("font_size", 15)
+	_health_lbl.add_theme_color_override("font_color", Color("#ff6b6b"))
 	sub_row.add_child(_health_lbl)
-
 	_info_lbl = Label.new()
-	_info_lbl.add_theme_font_size_override("font_size", 13)
+	_info_lbl.add_theme_font_size_override("font_size", 12)
 	_info_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
 	tl.add_child(_info_lbl)
 
-	# Top-Right Crisp Icon Buttons (Drive/Run, Camera, Pause)
+	# Top-Right Chunky Arcade Icon Buttons
 	var tr := HBoxContainer.new()
 	tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	tr.position = Vector2(-228, 16)
+	tr.position = Vector2(-224, 16)
 	tr.add_theme_constant_override("separation", 10)
 	root.add_child(tr)
 
-	_hybrid_btn = UiTheme.make_icon_button("car" if _phase == "running" else "runner", Vector2(68, 60), UiTheme.COLOR_GOLD, "DRIVE" if _phase == "running" else "RUN", Color(0.06, 0.08, 0.13, 0.78), false)
+	_hybrid_btn = UiTheme.make_icon_button("car" if _phase == "running" else "runner", Vector2(66, 58), UiTheme.COLOR_GOLD, "DRIVE" if _phase == "running" else "RUN", Color(0.11, 0.24, 0.45, 0.90), false)
 	_hybrid_btn.pressed.connect(_toggle_hybrid)
 	tr.add_child(_hybrid_btn)
-
-	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(56, 60), UiTheme.COLOR_CYAN, "CAM", Color(0.06, 0.08, 0.13, 0.78), false)
+	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(56, 58), UiTheme.COLOR_CYAN, "CAM", Color(0.08, 0.28, 0.48, 0.90), false)
 	cam_btn.pressed.connect(func(): _camera_mode = (_camera_mode + 1) % 4)
 	tr.add_child(cam_btn)
-
-	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(56, 60), UiTheme.COLOR_TEXT, "", Color(0.06, 0.08, 0.13, 0.78), false)
+	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(56, 58), UiTheme.COLOR_TEXT, "", Color(0.24, 0.14, 0.34, 0.90), false)
 	pause_btn.pressed.connect(_toggle_pause)
 	tr.add_child(pause_btn)
 
-	# Bottom-Center Dialogue Banner + Sleek Speedometer & Rounded Nitro/Fuel Bars
+	# Bottom-Center Dialogue & Speedometer Gauge
 	var bc := VBoxContainer.new()
 	bc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bc.position = Vector2(-170, -138)
-	bc.custom_minimum_size = Vector2(340, 120)
+	bc.position = Vector2(-170, -134)
+	bc.custom_minimum_size = Vector2(340, 118)
 	bc.alignment = BoxContainer.ALIGNMENT_END
-	bc.add_theme_constant_override("separation", 6)
+	bc.add_theme_constant_override("separation", 5)
 	bc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bc)
 
 	_dialogue_panel = PanelContainer.new()
 	_dialogue_panel.visible = false
-	UiTheme.style_hud_panel(_dialogue_panel, Color(0.96, 0.76, 0.26, 0.65), 14, 14, 6)
+	UiTheme.style_hud_panel(_dialogue_panel, UiTheme.COLOR_GOLD, 14, 14, 5)
 	bc.add_child(_dialogue_panel)
 	_dialogue_lbl = Label.new()
 	_dialogue_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -796,41 +459,38 @@ func _setup_hud() -> void:
 	_powerup_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
 	bc.add_child(_powerup_lbl)
 
-	var gauge_panel := PanelContainer.new()
-	UiTheme.style_hud_panel(gauge_panel, Color(0.96, 0.76, 0.26, 0.42), 14, 16, 8)
-	bc.add_child(gauge_panel)
+	var gauge := PanelContainer.new()
+	UiTheme.style_hud_panel(gauge, UiTheme.COLOR_OUTLINE, 14, 14, 7)
+	bc.add_child(gauge)
 	var gv := VBoxContainer.new()
-	gv.add_theme_constant_override("separation", 5)
-	gauge_panel.add_child(gv)
-
+	gv.add_theme_constant_override("separation", 4)
+	gauge.add_child(gv)
 	_speed_lbl = Label.new()
 	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_speed_lbl.add_theme_font_size_override("font_size", 22)
+	_speed_lbl.add_theme_font_size_override("font_size", 20)
 	_speed_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
 	gv.add_child(_speed_lbl)
-
 	_nitro_bar = ProgressBar.new()
 	_nitro_bar.max_value = 100.0
-	_nitro_bar.custom_minimum_size = Vector2(260, 12)
+	_nitro_bar.custom_minimum_size = Vector2(248, 12)
 	UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_GOLD, 12.0)
 	gv.add_child(_nitro_bar)
-
 	_fuel_bar = ProgressBar.new()
 	_fuel_bar.max_value = 100.0
-	_fuel_bar.custom_minimum_size = Vector2(260, 9)
+	_fuel_bar.custom_minimum_size = Vector2(248, 9)
 	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_GREEN, 9.0)
 	gv.add_child(_fuel_bar)
 
-	# Mobile Circular Vector-Icon Touch Controls Overlay (NO ugly grey boxes!)
-	_touch_overlay = Control.new()
-	_touch_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_touch_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_touch_overlay.visible = bool(SaveManager.data["settings"]["touch_controls"])
-	root.add_child(_touch_overlay)
+	# Mobile Circular Vector-Icon Controls
+	var touch := Control.new()
+	touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	touch.visible = bool(SaveManager.data["settings"]["touch_controls"])
+	root.add_child(touch)
 
-	var left_btn: GameIconButton = UiTheme.make_icon_button("left", Vector2(88, 88), UiTheme.COLOR_GOLD, "", Color(0.06, 0.08, 0.13, 0.68), true)
+	var left_btn: GameIconButton = UiTheme.make_icon_button("left", Vector2(84, 84), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.68), true)
 	left_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	left_btn.position = Vector2(26, -114)
+	left_btn.position = Vector2(22, -106)
 	left_btn.button_down.connect(func():
 		if _phase == "running":
 			_lane = clampi(_lane - 1, 0, 2)
@@ -838,11 +498,11 @@ func _setup_hud() -> void:
 			_touch_left = true
 	)
 	left_btn.button_up.connect(func(): _touch_left = false)
-	_touch_overlay.add_child(left_btn)
+	touch.add_child(left_btn)
 
-	var right_btn: GameIconButton = UiTheme.make_icon_button("right", Vector2(88, 88), UiTheme.COLOR_GOLD, "", Color(0.06, 0.08, 0.13, 0.68), true)
+	var right_btn: GameIconButton = UiTheme.make_icon_button("right", Vector2(84, 84), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.68), true)
 	right_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	right_btn.position = Vector2(130, -114)
+	right_btn.position = Vector2(120, -106)
 	right_btn.button_down.connect(func():
 		if _phase == "running":
 			_lane = clampi(_lane + 1, 0, 2)
@@ -850,43 +510,41 @@ func _setup_hud() -> void:
 			_touch_right = true
 	)
 	right_btn.button_up.connect(func(): _touch_right = false)
-	_touch_overlay.add_child(right_btn)
+	touch.add_child(right_btn)
 
-	# Runner-specific JUMP & SLIDE circular icon buttons
-	_jump_btn = UiTheme.make_icon_button("up", Vector2(92, 92), UiTheme.COLOR_CYAN, "JUMP", Color(0.05, 0.10, 0.16, 0.72), true)
+	_jump_btn = UiTheme.make_icon_button("up", Vector2(88, 88), UiTheme.COLOR_CYAN, "JUMP", Color(0.08, 0.24, 0.38, 0.72), true)
 	_jump_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_jump_btn.position = Vector2(-120, -214)
+	_jump_btn.position = Vector2(-116, -206)
 	_jump_btn.button_down.connect(func():
 		_jump_buffer = 0.14
 		AudioManager.play_jump()
 	)
-	_touch_overlay.add_child(_jump_btn)
+	touch.add_child(_jump_btn)
 
-	_slide_btn = UiTheme.make_icon_button("down", Vector2(88, 88), UiTheme.COLOR_GOLD, "SLIDE", Color(0.09, 0.08, 0.06, 0.72), true)
+	_slide_btn = UiTheme.make_icon_button("down", Vector2(84, 84), UiTheme.COLOR_GOLD, "SLIDE", Color(0.24, 0.18, 0.06, 0.72), true)
 	_slide_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_slide_btn.position = Vector2(-216, -114)
+	_slide_btn.position = Vector2(-210, -106)
 	_slide_btn.button_down.connect(func():
-		_slide_timer = 0.65
+		_slide_timer = 0.68
 		AudioManager.play_slide()
 	)
-	_touch_overlay.add_child(_slide_btn)
+	touch.add_child(_slide_btn)
 
-	# Driving-specific DRIFT & NITRO circular icon buttons
-	_drift_btn = UiTheme.make_icon_button("drift", Vector2(90, 90), UiTheme.COLOR_CYAN, "DRIFT", Color(0.05, 0.10, 0.16, 0.72), true)
+	_drift_btn = UiTheme.make_icon_button("drift", Vector2(86, 86), UiTheme.COLOR_CYAN, "DRIFT", Color(0.08, 0.24, 0.38, 0.72), true)
 	_drift_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_drift_btn.position = Vector2(-224, -114)
+	_drift_btn.position = Vector2(-216, -106)
 	_drift_btn.button_down.connect(func(): _touch_drift = true)
 	_drift_btn.button_up.connect(func(): _touch_drift = false)
-	_touch_overlay.add_child(_drift_btn)
+	touch.add_child(_drift_btn)
 
-	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(98, 98), UiTheme.COLOR_ORANGE, "NITRO", Color(0.14, 0.07, 0.03, 0.78), true)
+	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(94, 94), UiTheme.COLOR_ORANGE, "NITRO", Color(0.32, 0.12, 0.04, 0.80), true)
 	_nitro_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_nitro_btn.position = Vector2(-120, -124)
+	_nitro_btn.position = Vector2(-116, -116)
 	_nitro_btn.button_down.connect(func(): _touch_nitro = true)
 	_nitro_btn.button_up.connect(func(): _touch_nitro = false)
-	_touch_overlay.add_child(_nitro_btn)
+	touch.add_child(_nitro_btn)
 
-	# Styled Pause Modal Card
+	# Pause Modal
 	_pause_panel = PanelContainer.new()
 	_pause_panel.visible = false
 	_pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -906,7 +564,7 @@ func _setup_hud() -> void:
 	pv.add_child(pt)
 	var res_btn := Button.new()
 	res_btn.text = "RESUME"
-	UiTheme.style_gold_cta(res_btn, 14, 18)
+	UiTheme.style_play_button(res_btn, 20)
 	res_btn.pressed.connect(_toggle_pause)
 	pv.add_child(res_btn)
 	var restart_btn := Button.new()
@@ -915,20 +573,20 @@ func _setup_hud() -> void:
 	restart_btn.pressed.connect(func(): get_tree().reload_current_scene())
 	pv.add_child(restart_btn)
 	var menu_btn := Button.new()
-	menu_btn.text = "MAIN MENU"
-	UiTheme.style_glass_button(menu_btn, Color(0.85, 0.85, 0.9, 0.45), 14, 16)
+	menu_btn.text = "HOME"
+	UiTheme.style_glass_button(menu_btn, UiTheme.COLOR_GOLD, 14, 16)
 	menu_btn.pressed.connect(func():
 		AudioManager.set_driving_audio(false, 0.0, false)
 		PerfManager.load_scene_async("res://scenes/main_menu.tscn")
 	)
 	pv.add_child(menu_btn)
 
-	# Styled Results / Game Over Card
+	# Results Modal
 	_result_panel = PanelContainer.new()
 	_result_panel.visible = false
 	_result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_result_panel.custom_minimum_size = Vector2(400, 270)
-	_result_panel.position = Vector2(-200, -135)
+	_result_panel.custom_minimum_size = Vector2(390, 270)
+	_result_panel.position = Vector2(-195, -135)
 	UiTheme.style_modal_panel(_result_panel)
 	root.add_child(_result_panel)
 	var rv := VBoxContainer.new()
@@ -947,11 +605,11 @@ func _setup_hud() -> void:
 	rv.add_child(_result_stats)
 	var again_btn := Button.new()
 	again_btn.text = "PLAY AGAIN"
-	UiTheme.style_gold_cta(again_btn, 14, 18)
+	UiTheme.style_play_button(again_btn, 20)
 	again_btn.pressed.connect(func(): get_tree().reload_current_scene())
 	rv.add_child(again_btn)
 	var back_btn := Button.new()
-	back_btn.text = "MAIN MENU"
+	back_btn.text = "HOME"
 	UiTheme.style_glass_button(back_btn, UiTheme.COLOR_CYAN, 14, 16)
 	back_btn.pressed.connect(func():
 		AudioManager.set_driving_audio(false, 0.0, false)
@@ -985,7 +643,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					AudioManager.play_jump()
 			KEY_DOWN, KEY_S:
 				if _phase == "running":
-					_slide_timer = 0.65
+					_slide_timer = 0.68
 					AudioManager.play_slide()
 	elif event is InputEventScreenTouch and _phase == "running":
 		if event.pressed:
@@ -999,7 +657,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_jump_buffer = 0.14
 					AudioManager.play_jump()
 				else:
-					_slide_timer = 0.65
+					_slide_timer = 0.68
 					AudioManager.play_slide()
 
 
@@ -1025,10 +683,10 @@ func _enter_driving() -> void:
 	_phase = "driving"
 	_vehicle_charge = 0.0
 	_fuel = 100.0
-	_nitro = maxf(_nitro, 65.0)
+	_nitro = maxf(_nitro, 70.0)
 	_speed_ms = maxf(38.0, _speed_ms * 1.6)
 	_vehicles_entered += 1
-	_invuln_timer = 1.3
+	_invuln_timer = 1.4
 	_sync_actor_visibility()
 	AudioManager.play_powerup()
 	_show_dialogue(GameData.pick_dialogue("enter_car"))
@@ -1048,13 +706,12 @@ func _exit_driving() -> void:
 func _show_dialogue(txt: String) -> void:
 	_dialogue_lbl.text = "\"%s\"" % txt
 	_dialogue_panel.visible = true
-	_dialogue_timer = 2.8
+	_dialogue_timer = 2.6
 
 
 func _process(delta: float) -> void:
 	if _paused or _finished:
 		return
-	# Clamped dt for stable mobile frame pacing
 	var dt: float = minf(delta, 0.05)
 	_elapsed += dt
 
@@ -1062,19 +719,18 @@ func _process(delta: float) -> void:
 		_dialogue_timer -= dt
 		if _dialogue_timer <= 0.0:
 			_dialogue_panel.visible = false
-
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
 		return
 
 	_invuln_timer = maxf(0.0, _invuln_timer - dt)
+	_boost_timer = maxf(0.0, _boost_timer - dt)
 	_camera_trauma = maxf(0.0, _camera_trauma - 1.8 * dt)
 	if _combo_timer > 0.0:
 		_combo_timer -= dt
 		if _combo_timer <= 0.0:
 			_combo = 0
 
-	# Pulse DRIVE button when Valet charge hits 100%
 	if _hybrid_btn:
 		if _phase == "running" and (_mode == "free_roam" or _vehicle_charge >= 100.0):
 			_hybrid_btn.pulse_amount = fmod(_elapsed * 1.8, 1.0)
@@ -1083,7 +739,6 @@ func _process(delta: float) -> void:
 			_hybrid_btn.pulse_amount = 0.0
 			_hybrid_btn.queue_redraw()
 
-	# Tick power-ups
 	for key in _active_powerups.keys():
 		_active_powerups[key] = float(_active_powerups[key]) - dt
 		if float(_active_powerups[key]) <= 0.0:
@@ -1091,7 +746,7 @@ func _process(delta: float) -> void:
 
 	var has_magnet: bool = _active_powerups.has("magnet")
 	var has_shield: bool = _active_powerups.has("shield")
-	var has_super_nitro: bool = _active_powerups.has("super_nitro")
+	var has_super_nitro: bool = _active_powerups.has("super_nitro") or _boost_timer > 0.0
 	var has_bodyguards: bool = _active_powerups.has("bodyguard")
 	var has_jetpack: bool = _active_powerups.has("jetpack")
 	var has_aura: bool = _active_powerups.has("golden_aura")
@@ -1105,7 +760,7 @@ func _process(delta: float) -> void:
 	var dist_step: float = _speed_ms * dt
 	_distance += dist_step
 	var mult: int = (2 if has_aura else 1) * (1 + mini(4, int(floor(float(_combo) / 10.0))))
-	_score += dist_step * 2.2 * float(mult)
+	_score += dist_step * 2.4 * float(mult)
 
 	if _mode == "endless_rush":
 		var next_biome: String = GameData.get_biome_for_distance(_distance)
@@ -1122,7 +777,6 @@ func _process(delta: float) -> void:
 	if _mode == "traffic_challenge" or _mode == "drift_challenge":
 		_challenge_timer = maxf(0.0, _challenge_timer - dt)
 
-	# Bodyguard SUV Escorts
 	for i in range(_bodyguards.size()):
 		_bodyguards[i].visible = has_bodyguards
 		if has_bodyguards:
@@ -1130,10 +784,10 @@ func _process(delta: float) -> void:
 			_bodyguards[i].position = Vector3(bx, 0.0, -4.6)
 
 	_spawn_cursor += dist_step
-	var interval: float = 28.0 if _mode == "traffic_challenge" else 35.0
+	var interval: float = 28.0 if _mode == "traffic_challenge" else 34.0
 	if _spawn_cursor >= interval:
 		_spawn_cursor = 0.0
-		_spawn_obstacle_row(-145.0)
+		_spawn_challenge_row(-145.0)
 
 	_update_rivals(dt)
 	_update_pickups(dt, has_magnet, has_aura)
@@ -1144,8 +798,8 @@ func _process(delta: float) -> void:
 
 
 func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
-	var target_spd: float = minf(36.0, 20.5 + _distance * 0.0065) * (1.45 if (super_nitro or jetpack) else 1.0)
-	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-3.0 * dt))
+	var target_spd: float = minf(38.0, 21.5 + _distance * 0.007) * (1.45 if (super_nitro or jetpack) else 1.0)
+	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-3.2 * dt))
 
 	if jetpack:
 		_player_y = lerpf(_player_y, 5.2, 1.0 - exp(-8.0 * dt))
@@ -1156,14 +810,12 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 		_coyote_timer = 0.1 if _is_grounded else maxf(0.0, _coyote_timer - dt)
 		_jump_buffer = maxf(0.0, _jump_buffer - dt)
 		_slide_timer = maxf(0.0, _slide_timer - dt)
-
 		if _jump_buffer > 0.0 and _coyote_timer > 0.0:
-			_player_vy = 13.8
+			_player_vy = 14.2
 			_is_grounded = false
 			_jump_buffer = 0.0
 			_coyote_timer = 0.0
 			_slide_timer = 0.0
-
 		_player_vy -= 36.0 * dt
 		_player_y += _player_vy * dt
 		if _player_y <= 0.0:
@@ -1174,18 +826,17 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 	var target_x: float = GameData.LANE_POSITIONS[_lane]
 	var prev_x: float = _player_x
 	_player_x = lerpf(_player_x, target_x, 1.0 - exp(-16.0 * dt))
-	var lean_z: float = clampf(-(target_x - prev_x) * 0.09, -0.26, 0.26)
+	var lean_z: float = clampf(-(target_x - prev_x) * 0.09, -0.28, 0.28)
 	_runner_node.position = Vector3(_player_x, _player_y, 0.0)
 	_runner_node.rotation = Vector3(-0.35 if _slide_timer > 0.0 else 0.08, 0.0, lean_z)
-	_runner_node.scale.y = 0.56 if _slide_timer > 0.0 else 1.0
+	_runner_node.scale.y = 0.54 if _slide_timer > 0.0 else 1.0
 
-	# Expressive procedural run-cycle animation on Sheru Bhai's limbs & tail
 	if not _runner_is_custom:
-		_run_cycle += dt * (_speed_ms * 0.55)
-		var swing: float = sin(_run_cycle) * 0.72
+		_run_cycle += dt * (_speed_ms * 0.56)
+		var swing: float = sin(_run_cycle) * 0.74
 		if not _is_grounded:
-			_runner_arm_l.rotation.x = -0.9
-			_runner_arm_r.rotation.x = -0.9
+			_runner_arm_l.rotation.x = -0.95
+			_runner_arm_r.rotation.x = -0.95
 			_runner_leg_l.rotation.x = 0.55
 			_runner_leg_r.rotation.x = -0.45
 		elif _slide_timer > 0.0:
@@ -1199,7 +850,7 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 			_runner_arm_r.rotation.x = -swing
 			_runner_leg_l.rotation.x = -swing
 			_runner_leg_r.rotation.x = swing
-		_runner_tail.rotation.y = sin(_run_cycle * 0.8) * 0.42
+		_runner_tail.rotation.y = sin(_run_cycle * 0.85) * 0.45
 
 
 func _step_driving(dt: float, super_nitro: bool) -> void:
@@ -1218,28 +869,28 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	var handbrake: bool = Input.is_key_pressed(KEY_SPACE) or _touch_drift
 	var nitro_key: bool = Input.is_key_pressed(KEY_SHIFT) or _touch_nitro
 
-	var surf_grip: float = 0.72 if _weather == "monsoon" else (0.78 if str(GameData.BIOMES[_biome]["surface"]) == "sand" else 1.0)
+	var surf_grip: float = 0.78 if _weather == "monsoon" else (0.82 if str(GameData.BIOMES[_biome]["surface"]) == "sand" else 1.0)
 	_is_nitro_active = super_nitro or (nitro_key and _nitro > 2.0)
 
 	if _is_nitro_active and not super_nitro:
-		_nitro = maxf(0.0, _nitro - 25.0 * dt)
+		_nitro = maxf(0.0, _nitro - 24.0 * dt)
 	else:
-		_nitro = minf(100.0, _nitro + (14.0 if _is_drifting else 4.5) * dt)
+		_nitro = minf(100.0, _nitro + (16.0 if _is_drifting else 4.8) * dt)
 
-	var accel: float = (16.0 + float(spec["acceleration"]) * 0.2) * (1.7 if _is_nitro_active else 1.0)
+	var accel: float = (17.0 + float(spec["acceleration"]) * 0.2) * (1.75 if _is_nitro_active else 1.0)
 	if brake:
 		_speed_ms -= 28.0 * dt
 	else:
 		_speed_ms += accel * 0.8 * dt
-	_speed_ms = clampf(_speed_ms, 20.0, top_ms * (1.28 if _is_nitro_active else 1.0))
+	_speed_ms = clampf(_speed_ms, 22.0, top_ms * (1.30 if _is_nitro_active else 1.0))
 
 	_is_drifting = absf(steer) > 0.25 and handbrake
-	var target_vx: float = steer * (10.5 + float(spec["handling"]) * 0.08) * sens * surf_grip * (1.22 if _is_drifting else 1.0)
-	_player_vx = lerpf(_player_vx, target_vx, 1.0 - exp(-(4.2 if _is_drifting else 10.5) * dt))
+	var target_vx: float = steer * (10.8 + float(spec["handling"]) * 0.08) * sens * surf_grip * (1.22 if _is_drifting else 1.0)
+	_player_vx = lerpf(_player_vx, target_vx, 1.0 - exp(-(4.5 if _is_drifting else 11.0) * dt))
 	_player_x = clampf(_player_x + _player_vx * dt, -GameData.ROAD_HALF_WIDTH + 1.15, GameData.ROAD_HALF_WIDTH - 1.15)
 
 	if _is_drifting:
-		_current_drift += _speed_ms * 2.5 * (1.35 if _weather == "monsoon" else 1.0) * dt
+		_current_drift += _speed_ms * 2.5 * dt
 	elif _current_drift > 25.0:
 		_drift_score += _current_drift
 		_score += _current_drift
@@ -1250,7 +901,6 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	_vehicle_node.position = Vector3(_player_x, 0.0, 0.0)
 	_vehicle_node.rotation = Vector3(0.0, _vehicle_yaw, _vehicle_roll)
 
-	# Spin player wheels & toggle nitro flame cones
 	if not _vehicle_is_custom:
 		for w in _vehicle_wheels:
 			w.rotation.x -= _speed_ms * dt * 2.6
@@ -1263,91 +913,127 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	AudioManager.set_driving_audio(true, rpm, _is_nitro_active)
 
 	if _mode == "endless_rush":
-		_fuel = maxf(0.0, _fuel - (5.0 if _is_nitro_active else 3.2) * dt)
+		_fuel = maxf(0.0, _fuel - (5.0 if _is_nitro_active else 3.0) * dt)
 		if _fuel <= 0.0:
 			_exit_driving()
 
 
-func _acquire_coin() -> MeshInstance3D:
-	if not _coin_pool.is_empty():
-		var c: MeshInstance3D = _coin_pool.pop_back()
-		c.visible = true
-		return c
-	var m := MeshInstance3D.new()
-	m.mesh = _mesh_coin
-	m.material_override = _mat_coin
-	m.rotation_degrees.x = 90.0
-	add_child(m)
-	return m
-
-
-func _release_coin(m: MeshInstance3D) -> void:
-	m.visible = false
-	_coin_pool.append(m)
-
-
-func _acquire_obstacle() -> Node3D:
-	if not _obstacle_pool.is_empty():
-		var o: Node3D = _obstacle_pool.pop_back()
-		o.visible = true
-		return o
-	var car: Node3D = _build_stylized_car(Color("#c92a2a"), Color("#c92a2a"), false, false)
-	add_child(car)
-	return car
-
-
-func _release_obstacle(o: Node3D) -> void:
-	o.visible = false
-	_obstacle_pool.append(o)
-
-
-func _spawn_coin_line(lane: int, start_z: float, count: int, y_pos: float) -> void:
+func _spawn_coin_arc(lane: int, start_z: float, count: int, base_y: float, arc_height: float) -> void:
 	var x: float = GameData.LANE_POSITIONS[lane]
 	for i in range(count):
-		var m: MeshInstance3D = _acquire_coin()
-		var z: float = start_z - float(i) * 3.5
-		m.position = Vector3(x, y_pos, z)
-		_pickups.append({"kind": "coin", "node": m, "x": x, "y": y_pos, "z": z})
+		var m: MeshInstance3D
+		if not _coin_pool.is_empty():
+			m = _coin_pool.pop_back()
+			m.visible = true
+		else:
+			m = MeshInstance3D.new()
+			m.mesh = _mesh_coin
+			m.material_override = _mat_coin
+			m.rotation_degrees.x = 90.0
+			add_child(m)
+		var t: float = float(i) / maxf(1.0, float(count - 1))
+		var y: float = base_y + sin(t * PI) * arc_height
+		var z: float = start_z - float(i) * 3.4
+		m.position = Vector3(x, y, z)
+		_pickups.append({"kind": "coin", "node": m, "x": x, "y": y, "z": z})
 
 
-func _spawn_obstacle_row(z_pos: float) -> void:
+func _release_obstacle(kind: String, n: Node3D) -> void:
+	n.visible = false
+	if kind == "bus":
+		_bus_pool.append(n)
+	elif kind == "barrier":
+		_barrier_pool.append(n)
+	elif kind == "gate":
+		_gate_pool.append(n)
+	elif kind == "boost":
+		_boost_pool.append(n)
+	else:
+		_car_pool.append(n)
+
+
+func _spawn_challenge_row(z_pos: float) -> void:
 	var open_lane: int = randi() % 3
 	for lane in range(3):
+		var x: float = GameData.LANE_POSITIONS[lane]
 		if lane == open_lane:
-			if randf() < 0.62:
-				_spawn_coin_line(lane, z_pos + 4.0, 4, 0.95)
+			var roll: float = randf()
+			if roll < 0.22:
+				# Glowing Electric Cyan Speed Boost Pad!
+				var bp: Node3D = _boost_pool.pop_back() if not _boost_pool.is_empty() else ActorFactory.build_boost_pad()
+				if not bp.get_parent():
+					add_child(bp)
+				bp.visible = true
+				bp.position = Vector3(x, 0.0, z_pos)
+				_obstacles.append({"kind": "boost", "node": bp, "x": x, "z": z_pos, "speed": 0.0, "near": true})
+			elif roll < 0.56:
+				_spawn_coin_arc(lane, z_pos + 4.0, 5, 0.95, 0.0)
 			else:
 				_spawn_powerup(lane, z_pos)
 			continue
-		if randf() > (0.85 if _mode == "traffic_challenge" else 0.62):
-			continue
-		var obs: Node3D = _acquire_obstacle()
-		var x: float = GameData.LANE_POSITIONS[lane]
-		obs.position = Vector3(x, 0.0, z_pos)
-		_obstacles.append({"node": obs, "x": x, "z": z_pos, "speed": 14.0 + randf() * 6.0, "near": false})
+
+		var type_roll: float = randf()
+		if _phase == "running" and type_roll < 0.28 and not _barrier_pool.is_empty():
+			# Low Jump Barrier + guiding curved coin arc overhead!
+			var bar: Node3D = _barrier_pool.pop_back()
+			bar.visible = true
+			bar.position = Vector3(x, 0.0, z_pos)
+			_obstacles.append({"kind": "barrier", "node": bar, "x": x, "z": z_pos, "speed": 0.0, "near": false})
+			_spawn_coin_arc(lane, z_pos + 6.0, 5, 0.95, 2.2)
+		elif _phase == "running" and type_roll < 0.52 and not _gate_pool.is_empty():
+			# Overhead Slide Gate!
+			var gate: Node3D = _gate_pool.pop_back()
+			gate.visible = true
+			gate.position = Vector3(x, 0.0, z_pos)
+			_obstacles.append({"kind": "gate", "node": gate, "x": x, "z": z_pos, "speed": 0.0, "near": false})
+		elif type_roll < 0.72 and not _bus_pool.is_empty():
+			# Tall Mumbai BEST / Express Bus!
+			var bus: Node3D = _bus_pool.pop_back()
+			bus.visible = true
+			bus.position = Vector3(x, 0.0, z_pos)
+			_obstacles.append({"kind": "bus", "node": bus, "x": x, "z": z_pos, "speed": 10.0 + randf() * 4.0, "near": false})
+		elif not _car_pool.is_empty():
+			# Indian Traffic / Kaali-Peeli Taxi
+			var car: Node3D = _car_pool.pop_back()
+			car.visible = true
+			car.position = Vector3(x, 0.0, z_pos)
+			_obstacles.append({"kind": "car", "node": car, "x": x, "z": z_pos, "speed": 14.0 + randf() * 6.0, "near": false})
 
 
 func _spawn_powerup(lane: int, z_pos: float) -> void:
 	var keys: Array = GameData.POWER_UPS.keys()
 	var pid: String = str(keys[randi() % keys.size()])
 	var meta: Dictionary = GameData.POWER_UPS[pid]
-	var m: MeshInstance3D
+	var grp: Node3D
 	if not _powerup_pool.is_empty():
-		m = _powerup_pool.pop_back()
-		m.visible = true
+		grp = _powerup_pool.pop_back()
+		grp.visible = true
 	else:
-		m = MeshInstance3D.new()
-		m.mesh = _mesh_powerup
-		add_child(m)
+		grp = Node3D.new()
+		var orb := MeshInstance3D.new()
+		orb.name = "Orb"
+		orb.mesh = _mesh_powerup
+		grp.add_child(orb)
+		var halo := MeshInstance3D.new()
+		halo.name = "Halo"
+		halo.mesh = _mesh_halo
+		halo.rotation_degrees.x = 90.0
+		grp.add_child(halo)
+		add_child(grp)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = meta["color"]
 	mat.emission_enabled = true
 	mat.emission = meta["color"]
-	mat.emission_energy_multiplier = 1.6
-	m.material_override = mat
+	mat.emission_energy_multiplier = 2.0
+	var orb_n: MeshInstance3D = grp.get_node("Orb") as MeshInstance3D
+	var halo_n: MeshInstance3D = grp.get_node("Halo") as MeshInstance3D
+	if orb_n:
+		orb_n.material_override = mat
+	if halo_n:
+		halo_n.material_override = mat
 	var x: float = GameData.LANE_POSITIONS[lane]
-	m.position = Vector3(x, 1.15, z_pos)
-	_pickups.append({"kind": pid, "node": m, "x": x, "y": 1.15, "z": z_pos})
+	grp.position = Vector3(x, 1.25, z_pos)
+	_pickups.append({"kind": pid, "node": grp, "x": x, "y": 1.25, "z": z_pos})
 
 
 func _spawn_rivals() -> void:
@@ -1359,7 +1045,8 @@ func _spawn_rivals() -> void:
 	for i in range(defs.size()):
 		var d: Dictionary = defs[i]
 		var col: Color = Color(str(d["color"]))
-		var car: Node3D = _build_stylized_car(col, col, false, true)
+		var built: Dictionary = ActorFactory.build_stylized_car(col, col, true, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
+		var car: Node3D = built["root"] as Node3D
 		var rx: float = GameData.LANE_POSITIONS[int(d["lane"])]
 		var dist: float = 18.0 + float(i) * 14.0
 		car.position = Vector3(rx, 0.0, -dist)
@@ -1386,36 +1073,38 @@ func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 	for i in range(_pickups.size() - 1, -1, -1):
 		var p: Dictionary = _pickups[i]
 		p["z"] = float(p["z"]) + _speed_ms * dt
-		var n: MeshInstance3D = p["node"] as MeshInstance3D
-		n.rotation.y += dt * 3.0
+		var n: Node3D = p["node"] as Node3D
+		n.rotation.y += dt * 3.2
 		var is_coin: bool = (str(p["kind"]) == "coin")
-		if is_coin and magnet and float(p["z"]) > -22.0 and float(p["z"]) < 4.0:
-			p["x"] = lerpf(float(p["x"]), _player_x, 1.0 - exp(-12.0 * dt))
+		if is_coin and magnet and float(p["z"]) > -24.0 and float(p["z"]) < 4.0:
+			p["x"] = lerpf(float(p["x"]), _player_x, 1.0 - exp(-13.0 * dt))
 		n.position = Vector3(float(p["x"]), float(p["y"]), float(p["z"]))
 
-		if absf(float(p["x"]) - _player_x) < 1.5 and absf(float(p["z"])) < 2.2:
+		if absf(float(p["x"]) - _player_x) < 1.55 and absf(float(p["z"])) < 2.3:
 			if is_coin:
 				var val: int = 2 if aura else 1
 				_coins_run += val
 				_score += float(val * 25)
 				_combo += 1
-				_combo_timer = 2.5
+				_combo_timer = 2.6
 				if _phase == "running":
-					_vehicle_charge = minf(100.0, _vehicle_charge + 6.0)
+					_vehicle_charge = minf(100.0, _vehicle_charge + 6.5)
 				AudioManager.play_coin(_combo)
-				_release_coin(n)
+				n.visible = false
+				_coin_pool.append(n as MeshInstance3D)
 			else:
 				var pid: String = str(p["kind"])
 				_active_powerups[pid] = float(GameData.POWER_UPS[pid]["duration"])
 				AudioManager.play_powerup()
+				_show_dialogue("%s ACTIVATED!" % str(GameData.POWER_UPS[pid]["label"]))
 				n.visible = false
 				_powerup_pool.append(n)
 			_pickups.remove_at(i)
 		elif float(p["z"]) > 14.0:
+			n.visible = false
 			if is_coin:
-				_release_coin(n)
+				_coin_pool.append(n as MeshInstance3D)
 			else:
-				n.visible = false
 				_powerup_pool.append(n)
 			_pickups.remove_at(i)
 
@@ -1423,25 +1112,50 @@ func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: bool) -> void:
 	for i in range(_obstacles.size() - 1, -1, -1):
 		var o: Dictionary = _obstacles[i]
-		o["z"] = float(o["z"]) + maxf(4.0, _speed_ms - float(o["speed"])) * dt
+		var kind: String = str(o["kind"])
 		var n: Node3D = o["node"] as Node3D
+		var spd_rel: float = _speed_ms if (kind == "barrier" or kind == "gate" or kind == "boost") else maxf(4.0, _speed_ms - float(o["speed"]))
+		o["z"] = float(o["z"]) + spd_rel * dt
 		n.position = Vector3(float(o["x"]), 0.0, float(o["z"]))
 
+		if kind == "boost":
+			if absf(float(o["x"]) - _player_x) < 1.65 and absf(float(o["z"])) < 2.6:
+				_boost_timer = 2.2
+				_nitro = minf(100.0, _nitro + 25.0)
+				_score += 200.0
+				AudioManager.play_powerup()
+				_release_obstacle(kind, n)
+				_obstacles.remove_at(i)
+			elif float(o["z"]) > 16.0:
+				_release_obstacle(kind, n)
+				_obstacles.remove_at(i)
+			continue
+
 		if bodyguards and float(o["z"]) > -11.0 and float(o["z"]) < 2.0:
-			_release_obstacle(n)
+			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
 			_score += 180.0
 			continue
 
-		if not bool(o["near"]) and float(o["z"]) > 2.0 and absf(float(o["x"]) - _player_x) < 3.6:
+		if not bool(o["near"]) and float(o["z"]) > 2.2 and absf(float(o["x"]) - _player_x) < 3.6:
 			o["near"] = true
 			_near_misses += 1
 			_score += 150.0
 			_nitro = minf(100.0, _nitro + 10.0)
 
-		if absf(float(o["x"]) - _player_x) < 1.35 and absf(float(o["z"])) < 2.4 and _player_y < 1.3:
+		var z_hit: float = 4.1 if kind == "bus" else 2.2
+		var hit_lane: bool = absf(float(o["x"]) - _player_x) < 1.38 and absf(float(o["z"])) < z_hit
+		var cleared: bool = false
+		if kind == "barrier" and _player_y > 0.95:
+			cleared = true
+		elif kind == "gate" and _slide_timer > 0.0:
+			cleared = true
+		elif kind == "car" and _player_y > 1.35:
+			cleared = true
+
+		if hit_lane and not cleared:
 			if super_nitro:
-				_score += 120.0
+				_score += 150.0
 			elif shield:
 				_active_powerups.erase("shield")
 				_invuln_timer = 1.4
@@ -1459,16 +1173,16 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 					_health -= 1
 				else:
 					_speed_ms = maxf(18.0, _speed_ms * 0.55)
-			_release_obstacle(n)
+			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
-		elif float(o["z"]) > 18.0:
-			_release_obstacle(n)
+		elif float(o["z"]) > 19.0:
+			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
 
 
 func _update_camera(dt: float) -> void:
-	var target_pos := Vector3(_player_x * 0.68, 3.15, 6.9)
-	var look_pos := Vector3(_player_x * 0.45, 1.38, -16.0)
+	var target_pos := Vector3(_player_x * 0.68, 3.25, 6.9)
+	var look_pos := Vector3(_player_x * 0.45, 1.42, -16.0)
 	if _phase == "driving" and _camera_mode == 1:
 		target_pos = Vector3(_player_x, 1.5, -0.5)
 		look_pos = Vector3(_player_x, 1.2, -26.0)
@@ -1482,7 +1196,7 @@ func _update_camera(dt: float) -> void:
 		target_pos.x += (randf() - 0.5) * shake
 		target_pos.y += (randf() - 0.5) * shake
 	_camera.position = _camera.position.lerp(target_pos, 1.0 - exp(-9.5 * dt))
-	_camera.fov = lerpf(_camera.fov, 72.0 if _is_nitro_active else 62.0, 1.0 - exp(-6.0 * dt))
+	_camera.fov = lerpf(_camera.fov, 76.0 if (_is_nitro_active or _boost_timer > 0.0) else 64.0, 1.0 - exp(-6.5 * dt))
 	_camera.look_at(look_pos, Vector3.UP)
 
 
