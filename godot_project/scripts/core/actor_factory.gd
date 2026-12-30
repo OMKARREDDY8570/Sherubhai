@@ -14,6 +14,73 @@ static func try_load_glb(res_path: String) -> Node3D:
 	return null
 
 
+static func find_animation_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var found: AnimationPlayer = find_animation_player(child)
+		if found:
+			return found
+	return null
+
+
+static func find_anim_name(ap: AnimationPlayer, target: String) -> String:
+	if not ap:
+		return ""
+	var low_target: String = target.to_lower()
+	var list: PackedStringArray = ap.get_animation_list()
+	for name_v in list:
+		if str(name_v).to_lower() == low_target:
+			return str(name_v)
+	for name_v in list:
+		if str(name_v).to_lower().contains(low_target):
+			return str(name_v)
+	return ""
+
+
+static func configure_loop_modes(ap: AnimationPlayer, loop_names: Array[String], once_names: Array[String]) -> void:
+	if not ap:
+		return
+	for n in loop_names:
+		var exact: String = find_anim_name(ap, n)
+		if exact != "":
+			var anim: Animation = ap.get_animation(exact)
+			if anim:
+				anim.loop_mode = Animation.LOOP_LINEAR
+	for n in once_names:
+		var exact: String = find_anim_name(ap, n)
+		if exact != "":
+			var anim: Animation = ap.get_animation(exact)
+			if anim:
+				anim.loop_mode = Animation.LOOP_NONE
+
+
+static func setup_lion_animations(root: Node3D) -> AnimationPlayer:
+	var ap: AnimationPlayer = find_animation_player(root)
+	if not ap:
+		return null
+	var loops: Array[String] = ["idle", "run", "victory"]
+	var onces: Array[String] = ["jump", "slide", "stumble"]
+	configure_loop_modes(ap, loops, onces)
+	return ap
+
+
+static func setup_vehicle_drive_anim(root: Node3D, start_playing: bool) -> AnimationPlayer:
+	var ap: AnimationPlayer = find_animation_player(root)
+	if not ap:
+		return null
+	var loops: Array[String] = ["drive"]
+	var onces: Array[String] = []
+	configure_loop_modes(ap, loops, onces)
+	var drive_name: String = find_anim_name(ap, "drive")
+	if drive_name != "":
+		if start_playing:
+			ap.play(drive_name)
+		else:
+			ap.stop()
+	return ap
+
+
 static func _find_catalog(items: Array[Dictionary], target_id: String) -> Dictionary:
 	for item in items:
 		if str(item.get("id", "")) == target_id:
@@ -25,15 +92,20 @@ static func try_load_traffic_glb(is_taxi: bool) -> Node3D:
 	if is_taxi:
 		var taxi_node: Node3D = try_load_glb("res://assets/models/traffic_taxi.glb")
 		if taxi_node:
+			setup_vehicle_drive_anim(taxi_node, true)
 			return taxi_node
-	return try_load_glb("res://assets/models/traffic_car.glb")
+	var car_node: Node3D = try_load_glb("res://assets/models/traffic_car.glb")
+	if car_node:
+		setup_vehicle_drive_anim(car_node, true)
+	return car_node
 
 
 static func build_sheru_bhai() -> Dictionary:
-	# Returns {root, arm_l, arm_r, leg_l, leg_r, tail, is_custom}
+	# Returns {root, arm_l, arm_r, leg_l, leg_r, tail, anim_player, is_custom}
 	var custom: Node3D = try_load_glb("res://assets/models/sheru_bhai.glb")
 	if custom:
-		return {"root": custom, "arm_l": null, "arm_r": null, "leg_l": null, "leg_r": null, "tail": null, "is_custom": true}
+		var ap: AnimationPlayer = setup_lion_animations(custom)
+		return {"root": custom, "arm_l": null, "arm_r": null, "leg_l": null, "leg_r": null, "tail": null, "anim_player": ap, "is_custom": true}
 
 	var suit_id: String = str(SaveManager.data.get("selected_suit", "suit_white"))
 	var shade_id: String = str(SaveManager.data.get("selected_shades", "shade_aviator"))
@@ -540,6 +612,7 @@ static func build_bus_obstacle(bus_color: Color, mat_glass: StandardMaterial3D, 
 	# Auto-loads uploaded bus_city.glb if present, else builds a crisp Mumbai BEST Express bus
 	var custom_bus: Node3D = try_load_glb("res://assets/models/bus_city.glb")
 	if custom_bus:
+		setup_vehicle_drive_anim(custom_bus, true)
 		return custom_bus
 
 	var grp := Node3D.new()

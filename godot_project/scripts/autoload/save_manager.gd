@@ -49,11 +49,16 @@ func default_save() -> Dictionary:
 		"last_daily_date": "",
 		"settings": {
 			"muted": false,
-			"music_volume": 0.6,
-			"sfx_volume": 0.8,
+			"music_volume": 0.65,
+			"sfx_volume": 0.85,
 			"steering_sensitivity": 1.0,
 			"graphics": "medium",
 			"touch_controls": true,
+			"control_scale": 1.18,
+			"control_opacity": 0.90,
+			"control_lift": 24.0,
+			"swap_controls": false,
+			"btn_offsets": {},
 		},
 	}
 

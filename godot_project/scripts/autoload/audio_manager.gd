@@ -98,6 +98,15 @@ func _preload_custom_audio() -> void:
 			_custom_sfx[str(key)] = st
 
 
+func _apply_bgm_loop(st: AudioStream) -> void:
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = true
+	elif st is AudioStreamMP3:
+		(st as AudioStreamMP3).loop = true
+	elif st is AudioStreamWAV:
+		(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+
+
 func set_bgm_mode(mode_name: String) -> void:
 	if _bgm_mode == mode_name:
 		return
@@ -108,6 +117,7 @@ func set_bgm_mode(mode_name: String) -> void:
 		return
 	var custom_st: AudioStream = _try_load_stream("res://assets/audio/bgm_" + mode_name)
 	if custom_st:
+		_apply_bgm_loop(custom_st)
 		_bgm_file_player.stream = custom_st
 		_bgm_file_player.volume_db = linear_to_db(maxf(0.01, float(SaveManager.data["settings"]["music_volume"])))
 		_bgm_file_player.play()

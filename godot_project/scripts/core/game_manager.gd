@@ -42,11 +42,15 @@ var _runner_arm_r: Node3D
 var _runner_leg_l: Node3D
 var _runner_leg_r: Node3D
 var _runner_tail: Node3D
+var _runner_anim: AnimationPlayer
+var _runner_cur_anim: String = ""
+var _runner_action_timer: float = 0.0
 var _runner_is_custom: bool = false
 
 var _vehicle_node: Node3D
 var _vehicle_wheels: Array[MeshInstance3D] = []
 var _vehicle_flames: Array[MeshInstance3D] = []
+var _vehicle_anim: AnimationPlayer
 var _vehicle_is_custom: bool = false
 
 var _obstacles: Array[Dictionary] = []
@@ -132,12 +136,23 @@ var _dialogue_timer: float = 0.0
 var _powerup_lbl: Label
 var _hybrid_btn: GameIconButton
 var _sound_btn: GameIconButton
+var _touch_layer: Control
+var _left_btn: GameIconButton
+var _right_btn: GameIconButton
 var _jump_btn: GameIconButton
 var _slide_btn: GameIconButton
 var _drift_btn: GameIconButton
 var _nitro_btn: GameIconButton
 var _flash_rect: ColorRect
 var _pause_panel: PanelContainer
+var _settings_panel: SettingsPanel
+var _edit_bar: PanelContainer
+var _edit_phase_btn: Button
+var _editing_controls: bool = false
+var _edit_preview_phase: String = "running"
+var _drag_key: String = ""
+var _drag_btn: Control
+var _drag_grab_offset: Vector2 = Vector2.ZERO
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_stats: Label
@@ -345,13 +360,16 @@ func _setup_actors() -> void:
 	_runner_leg_l = hero["leg_l"] as Node3D
 	_runner_leg_r = hero["leg_r"] as Node3D
 	_runner_tail = hero["tail"] as Node3D
+	_runner_anim = hero.get("anim_player", null) as AnimationPlayer
 	_runner_is_custom = bool(hero["is_custom"])
 	add_child(_runner_node)
+	_play_runner_anim("run", 1.0)
 
 	var vid: String = str(SaveManager.data["selected_vehicle"])
 	var custom_car: Node3D = ActorFactory.try_load_glb("res://assets/models/%s.glb" % vid)
 	if custom_car:
 		_vehicle_node = custom_car
+		_vehicle_anim = ActorFactory.setup_vehicle_drive_anim(custom_car, true)
 		_vehicle_is_custom = true
 	else:
 		var paint_hex: String = str(SaveManager.data["vehicle_paints"].get(vid, "#f5f2ea"))
@@ -386,16 +404,17 @@ func _setup_actors() -> void:
 
 func _sync_actor_visibility() -> void:
 	var running: bool = (_phase == "running")
+	var btn_running: bool = (_edit_preview_phase == "running") if _editing_controls else running
 	_runner_node.visible = running
 	_vehicle_node.visible = not running
 	if _jump_btn:
-		_jump_btn.visible = running
+		_jump_btn.visible = btn_running
 	if _slide_btn:
-		_slide_btn.visible = running
+		_slide_btn.visible = btn_running
 	if _drift_btn:
-		_drift_btn.visible = not running
+		_drift_btn.visible = not btn_running
 	if _nitro_btn:
-		_nitro_btn.visible = not running
+		_nitro_btn.visible = not btn_running
 	if _hybrid_btn:
 		_hybrid_btn.icon_kind = "car" if running else "runner"
 		_hybrid_btn.sub_label = "DRIVE" if running else "RUN"
@@ -517,80 +536,93 @@ func _setup_hud() -> void:
 	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_GREEN, 9.0)
 	gv.add_child(_fuel_bar)
 
-	# Mobile Circular Vector-Icon Controls
-	var touch := Control.new()
-	touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	touch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	touch.visible = bool(SaveManager.data["settings"]["touch_controls"])
-	root.add_child(touch)
+	# Mobile Circular Vector-Icon Controls (spacious, resizable, draggable!)
+	_touch_layer = Control.new()
+	_touch_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_touch_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_layer.visible = bool(SaveManager.data["settings"]["touch_controls"])
+	root.add_child(_touch_layer)
 
-	var left_btn: GameIconButton = UiTheme.make_icon_button("left", Vector2(84, 84), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.68), true)
-	left_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	left_btn.position = Vector2(22, -106)
-	left_btn.button_down.connect(func():
+	_left_btn = UiTheme.make_icon_button("left", Vector2(98, 98), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.78), true)
+	_left_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
 		if _phase == "running":
 			_change_lane(-1)
 		else:
 			_touch_left = true
 	)
-	left_btn.button_up.connect(func(): _touch_left = false)
-	touch.add_child(left_btn)
+	_left_btn.button_up.connect(func(): _touch_left = false)
+	_left_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "left", _left_btn))
+	_touch_layer.add_child(_left_btn)
 
-	var right_btn: GameIconButton = UiTheme.make_icon_button("right", Vector2(84, 84), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.68), true)
-	right_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	right_btn.position = Vector2(120, -106)
-	right_btn.button_down.connect(func():
+	_right_btn = UiTheme.make_icon_button("right", Vector2(98, 98), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.78), true)
+	_right_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
 		if _phase == "running":
 			_change_lane(1)
 		else:
 			_touch_right = true
 	)
-	right_btn.button_up.connect(func(): _touch_right = false)
-	touch.add_child(right_btn)
+	_right_btn.button_up.connect(func(): _touch_right = false)
+	_right_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "right", _right_btn))
+	_touch_layer.add_child(_right_btn)
 
-	_jump_btn = UiTheme.make_icon_button("up", Vector2(88, 88), UiTheme.COLOR_CYAN, "JUMP", Color(0.08, 0.24, 0.38, 0.72), true)
-	_jump_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_jump_btn.position = Vector2(-116, -206)
+	_jump_btn = UiTheme.make_icon_button("up", Vector2(104, 104), UiTheme.COLOR_CYAN, "JUMP", Color(0.08, 0.24, 0.38, 0.82), true)
 	_jump_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
 		_jump_buffer = 0.14
 		AudioManager.play_jump()
 	)
-	touch.add_child(_jump_btn)
+	_jump_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "jump", _jump_btn))
+	_touch_layer.add_child(_jump_btn)
 
-	_slide_btn = UiTheme.make_icon_button("down", Vector2(84, 84), UiTheme.COLOR_GOLD, "SLIDE", Color(0.24, 0.18, 0.06, 0.72), true)
-	_slide_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_slide_btn.position = Vector2(-210, -106)
+	_slide_btn = UiTheme.make_icon_button("down", Vector2(98, 98), UiTheme.COLOR_GOLD, "SLIDE", Color(0.24, 0.18, 0.06, 0.82), true)
 	_slide_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
 		_slide_timer = 0.68
 		AudioManager.play_slide()
 	)
-	touch.add_child(_slide_btn)
+	_slide_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "slide", _slide_btn))
+	_touch_layer.add_child(_slide_btn)
 
-	_drift_btn = UiTheme.make_icon_button("drift", Vector2(86, 86), UiTheme.COLOR_CYAN, "DRIFT", Color(0.08, 0.24, 0.38, 0.72), true)
-	_drift_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_drift_btn.position = Vector2(-216, -106)
-	_drift_btn.button_down.connect(func(): _touch_drift = true)
+	_drift_btn = UiTheme.make_icon_button("drift", Vector2(102, 102), UiTheme.COLOR_CYAN, "DRIFT", Color(0.08, 0.24, 0.38, 0.82), true)
+	_drift_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
+		_touch_drift = true
+	)
 	_drift_btn.button_up.connect(func(): _touch_drift = false)
-	touch.add_child(_drift_btn)
+	_drift_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "drift", _drift_btn))
+	_touch_layer.add_child(_drift_btn)
 
-	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(94, 94), UiTheme.COLOR_ORANGE, "NITRO", Color(0.32, 0.12, 0.04, 0.80), true)
-	_nitro_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_nitro_btn.position = Vector2(-116, -116)
-	_nitro_btn.button_down.connect(func(): _touch_nitro = true)
+	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(112, 112), UiTheme.COLOR_ORANGE, "NITRO", Color(0.32, 0.12, 0.04, 0.86), true)
+	_nitro_btn.button_down.connect(func():
+		if _editing_controls or _paused or _finished:
+			return
+		_touch_nitro = true
+	)
 	_nitro_btn.button_up.connect(func(): _touch_nitro = false)
-	touch.add_child(_nitro_btn)
+	_nitro_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "nitro", _nitro_btn))
+	_touch_layer.add_child(_nitro_btn)
 
-	# Pause Modal
+	get_viewport().size_changed.connect(_apply_control_layout)
+	_apply_control_layout()
+
+	# Pause Modal (now includes live SETTINGS button!)
 	_pause_panel = PanelContainer.new()
 	_pause_panel.visible = false
 	_pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_pause_panel.custom_minimum_size = Vector2(340, 260)
-	_pause_panel.position = Vector2(-170, -130)
+	_pause_panel.custom_minimum_size = Vector2(360, 310)
+	_pause_panel.position = Vector2(-180, -155)
 	UiTheme.style_modal_panel(_pause_panel)
 	root.add_child(_pause_panel)
 	var pv := VBoxContainer.new()
 	pv.alignment = BoxContainer.ALIGNMENT_CENTER
-	pv.add_theme_constant_override("separation", 12)
+	pv.add_theme_constant_override("separation", 10)
 	_pause_panel.add_child(pv)
 	var pt := Label.new()
 	pt.text = "PAUSED"
@@ -603,20 +635,112 @@ func _setup_hud() -> void:
 	UiTheme.style_play_button(res_btn, 20)
 	res_btn.pressed.connect(_toggle_pause)
 	pv.add_child(res_btn)
+	var set_btn := Button.new()
+	set_btn.text = "SETTINGS & CONTROLS"
+	UiTheme.style_gold_cta(set_btn, 14, 15)
+	set_btn.pressed.connect(_open_in_game_settings)
+	pv.add_child(set_btn)
 	var restart_btn := Button.new()
 	restart_btn.text = "RESTART"
-	UiTheme.style_glass_button(restart_btn, UiTheme.COLOR_CYAN, 14, 16)
+	UiTheme.style_glass_button(restart_btn, UiTheme.COLOR_CYAN, 14, 15)
 	restart_btn.pressed.connect(func(): get_tree().reload_current_scene())
 	pv.add_child(restart_btn)
 	var menu_btn := Button.new()
 	menu_btn.text = "HOME"
-	UiTheme.style_glass_button(menu_btn, UiTheme.COLOR_GOLD, 14, 16)
+	UiTheme.style_glass_button(menu_btn, UiTheme.COLOR_GOLD, 14, 15)
 	menu_btn.pressed.connect(func():
 		AudioManager.set_driving_audio(false, 0.0, false)
 		AudioManager.set_bgm_mode("menu")
 		PerfManager.load_scene_async("res://scenes/main_menu.tscn")
 	)
 	pv.add_child(menu_btn)
+
+	# In-Game Settings Modal (BGM/SFX live preview + Button size/lift/opacity/swap + EDIT LAYOUT!)
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.visible = false
+	_settings_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_settings_panel.position = Vector2(-230, -220)
+	_settings_panel.setup(true)
+	_settings_panel.closed.connect(_close_in_game_settings)
+	_settings_panel.controls_changed.connect(func():
+		_apply_control_layout()
+		var m: bool = bool(SaveManager.data["settings"]["muted"])
+		if m:
+			AudioManager.set_bgm_mode("off")
+		elif _settings_panel.visible or not _paused:
+			AudioManager.set_bgm_mode("rush")
+		if _sound_btn:
+			_sound_btn.icon_kind = "sound_off" if m else "sound_on"
+			_sound_btn.queue_redraw()
+	)
+	_settings_panel.edit_controls_requested.connect(_enter_edit_controls)
+	root.add_child(_settings_panel)
+
+	# Live Drag-to-Move Controls Editor Toolbar
+	_edit_bar = PanelContainer.new()
+	_edit_bar.visible = false
+	_edit_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_edit_bar.position = Vector2(-290, 16)
+	_edit_bar.custom_minimum_size = Vector2(580, 62)
+	UiTheme.style_modal_panel(_edit_bar)
+	root.add_child(_edit_bar)
+	var eh := HBoxContainer.new()
+	eh.alignment = BoxContainer.ALIGNMENT_CENTER
+	eh.add_theme_constant_override("separation", 8)
+	_edit_bar.add_child(eh)
+	var hint_lbl := Label.new()
+	hint_lbl.text = "DRAG BUTTONS"
+	hint_lbl.add_theme_font_size_override("font_size", 14)
+	hint_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	eh.add_child(hint_lbl)
+	_edit_phase_btn = Button.new()
+	_edit_phase_btn.text = "RUN"
+	_edit_phase_btn.custom_minimum_size = Vector2(72, 38)
+	UiTheme.style_glass_button(_edit_phase_btn, UiTheme.COLOR_CYAN, 10, 13, 10, 6)
+	_edit_phase_btn.pressed.connect(func():
+		_edit_preview_phase = "driving" if _edit_preview_phase == "running" else "running"
+		_edit_phase_btn.text = "RUN" if _edit_preview_phase == "running" else "CAR"
+		_sync_actor_visibility()
+	)
+	eh.add_child(_edit_phase_btn)
+	var minus_btn := Button.new()
+	minus_btn.text = "SIZE -"
+	minus_btn.custom_minimum_size = Vector2(76, 38)
+	UiTheme.style_glass_button(minus_btn, UiTheme.COLOR_PURPLE, 10, 12, 8, 6)
+	minus_btn.pressed.connect(func():
+		var cur_s: float = float(SaveManager.data["settings"].get("control_scale", 1.18))
+		SaveManager.data["settings"]["control_scale"] = clampf(cur_s - 0.10, 0.85, 1.65)
+		_apply_control_layout()
+	)
+	eh.add_child(minus_btn)
+	var plus_btn := Button.new()
+	plus_btn.text = "SIZE +"
+	plus_btn.custom_minimum_size = Vector2(76, 38)
+	UiTheme.style_glass_button(plus_btn, UiTheme.COLOR_PURPLE, 10, 12, 8, 6)
+	plus_btn.pressed.connect(func():
+		var cur_s: float = float(SaveManager.data["settings"].get("control_scale", 1.18))
+		SaveManager.data["settings"]["control_scale"] = clampf(cur_s + 0.10, 0.85, 1.65)
+		_apply_control_layout()
+	)
+	eh.add_child(plus_btn)
+	var rst_btn := Button.new()
+	rst_btn.text = "RESET"
+	rst_btn.custom_minimum_size = Vector2(76, 38)
+	UiTheme.style_glass_button(rst_btn, UiTheme.COLOR_ORANGE, 10, 12, 8, 6)
+	rst_btn.pressed.connect(func():
+		SaveManager.data["settings"]["btn_offsets"] = {}
+		SaveManager.data["settings"]["control_scale"] = 1.18
+		SaveManager.data["settings"]["control_lift"] = 24.0
+		SaveManager.data["settings"]["swap_controls"] = false
+		_apply_control_layout()
+	)
+	eh.add_child(rst_btn)
+	var save_btn := Button.new()
+	save_btn.text = "SAVE"
+	save_btn.custom_minimum_size = Vector2(82, 38)
+	UiTheme.style_play_button(save_btn, 14)
+	save_btn.pressed.connect(_exit_edit_controls)
+	eh.add_child(save_btn)
 
 	# Results Modal
 	_result_panel = PanelContainer.new()
@@ -656,6 +780,161 @@ func _setup_hud() -> void:
 	rv.add_child(back_btn)
 
 	_sync_actor_visibility()
+
+
+func _get_default_ctrl_pos(key: String, sz: Vector2, vp: Vector2, lift: float, swap: bool) -> Vector2:
+	var pad_x: float = 20.0
+	var pad_y: float = 18.0 + lift
+	var gap: float = 14.0
+	var left_group: bool = (key == "left" or key == "right")
+	var on_right: bool = (not left_group) if not swap else left_group
+	if key == "left":
+		var bx: float = (vp.x - pad_x - sz.x * 2.0 - gap) if on_right else pad_x
+		return Vector2(bx, vp.y - pad_y - sz.y)
+	elif key == "right":
+		var bx: float = (vp.x - pad_x - sz.x) if on_right else (pad_x + sz.x + gap)
+		return Vector2(bx, vp.y - pad_y - sz.y)
+	elif key == "slide":
+		var bx: float = (vp.x - pad_x - sz.x * 2.0 - gap) if on_right else pad_x
+		return Vector2(bx, vp.y - pad_y - sz.y)
+	elif key == "jump":
+		var bx: float = (vp.x - pad_x - sz.x) if on_right else (pad_x + sz.x + gap)
+		return Vector2(bx, vp.y - pad_y - sz.y * 1.48)
+	elif key == "drift":
+		var bx: float = (vp.x - pad_x - sz.x * 2.0 - gap - 8.0) if on_right else pad_x
+		return Vector2(bx, vp.y - pad_y - sz.y)
+	else: # nitro
+		var bx: float = (vp.x - pad_x - sz.x) if on_right else (pad_x + sz.x + gap + 8.0)
+		return Vector2(bx, vp.y - pad_y - sz.y)
+
+
+func _apply_control_layout() -> void:
+	if not _touch_layer or not _left_btn:
+		return
+	var s: Dictionary = SaveManager.data["settings"]
+	_touch_layer.visible = _editing_controls or bool(s.get("touch_controls", true))
+	var sc: float = clampf(float(s.get("control_scale", 1.18)), 0.85, 1.65)
+	var op: float = clampf(float(s.get("control_opacity", 0.90)), 0.40, 1.0)
+	var lift: float = clampf(float(s.get("control_lift", 24.0)), 0.0, 96.0)
+	var swap: bool = bool(s.get("swap_controls", false))
+	var offsets: Dictionary = s.get("btn_offsets", {})
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	if vp.x < 100.0 or vp.y < 100.0:
+		vp = Vector2(1280.0, 720.0)
+
+	var entries: Array[Dictionary] = [
+		{"key": "left", "btn": _left_btn, "base": Vector2(98.0, 98.0)},
+		{"key": "right", "btn": _right_btn, "base": Vector2(98.0, 98.0)},
+		{"key": "jump", "btn": _jump_btn, "base": Vector2(104.0, 104.0)},
+		{"key": "slide", "btn": _slide_btn, "base": Vector2(98.0, 98.0)},
+		{"key": "drift", "btn": _drift_btn, "base": Vector2(102.0, 102.0)},
+		{"key": "nitro", "btn": _nitro_btn, "base": Vector2(112.0, 112.0)},
+	]
+	for entry in entries:
+		var k: String = str(entry["key"])
+		var btn: GameIconButton = entry["btn"] as GameIconButton
+		var base_sz: Vector2 = entry["base"] as Vector2
+		var sz: Vector2 = base_sz * sc
+		var def_pos: Vector2 = _get_default_ctrl_pos(k, sz, vp, lift, swap)
+		var off_arr: Array = offsets.get(k, [0.0, 0.0])
+		var ox: float = float(off_arr[0]) if off_arr.size() >= 2 else 0.0
+		var oy: float = float(off_arr[1]) if off_arr.size() >= 2 else 0.0
+		var final_pos := Vector2(
+			clampf(def_pos.x + ox, 8.0, maxf(8.0, vp.x - sz.x - 8.0)),
+			clampf(def_pos.y + oy, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+		)
+		btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		btn.custom_minimum_size = sz
+		btn.size = sz
+		btn.pivot_offset = sz * 0.5
+		btn.position = final_pos
+		btn.modulate.a = 1.0 if _editing_controls else op
+		btn.queue_redraw()
+
+
+func _on_ctrl_drag_input(event: InputEvent, key: String, btn: Control) -> void:
+	if not _editing_controls:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_drag_key = key
+			_drag_btn = btn
+			_drag_grab_offset = event.position
+		elif _drag_key == key:
+			_commit_drag_offset(key, btn)
+			_drag_key = ""
+			_drag_btn = null
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_drag_key = key
+			_drag_btn = btn
+			_drag_grab_offset = event.position
+		elif _drag_key == key:
+			_commit_drag_offset(key, btn)
+			_drag_key = ""
+			_drag_btn = null
+	elif (event is InputEventScreenDrag or event is InputEventMouseMotion) and _drag_key == key and _drag_btn == btn:
+		var vp: Vector2 = get_viewport().get_visible_rect().size
+		var new_pos: Vector2 = btn.position + (event.position - _drag_grab_offset)
+		btn.position = Vector2(
+			clampf(new_pos.x, 8.0, maxf(8.0, vp.x - btn.size.x - 8.0)),
+			clampf(new_pos.y, 8.0, maxf(8.0, vp.y - btn.size.y - 8.0))
+		)
+
+
+func _commit_drag_offset(key: String, btn: Control) -> void:
+	var s: Dictionary = SaveManager.data["settings"]
+	var lift: float = clampf(float(s.get("control_lift", 24.0)), 0.0, 96.0)
+	var swap: bool = bool(s.get("swap_controls", false))
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var def_pos: Vector2 = _get_default_ctrl_pos(key, btn.size, vp, lift, swap)
+	var delta_p: Vector2 = btn.position - def_pos
+	var offs: Dictionary = s.get("btn_offsets", {})
+	offs[key] = [delta_p.x, delta_p.y]
+	SaveManager.data["settings"]["btn_offsets"] = offs
+	SaveManager.persist()
+
+
+func _open_in_game_settings() -> void:
+	_pause_panel.visible = false
+	if _settings_panel:
+		_settings_panel.refresh_values()
+		_settings_panel.visible = true
+	if not bool(SaveManager.data["settings"]["muted"]):
+		AudioManager.set_bgm_mode("rush")
+
+
+func _close_in_game_settings() -> void:
+	if _settings_panel:
+		_settings_panel.visible = false
+	_pause_panel.visible = true
+	AudioManager.set_bgm_mode("off")
+
+
+func _enter_edit_controls() -> void:
+	_editing_controls = true
+	_edit_preview_phase = _phase
+	if _edit_phase_btn:
+		_edit_phase_btn.text = "RUN" if _edit_preview_phase == "running" else "CAR"
+	if _settings_panel:
+		_settings_panel.visible = false
+	_pause_panel.visible = false
+	if _edit_bar:
+		_edit_bar.visible = true
+	_apply_control_layout()
+	_sync_actor_visibility()
+
+
+func _exit_edit_controls() -> void:
+	_editing_controls = false
+	_drag_key = ""
+	_drag_btn = null
+	if _edit_bar:
+		_edit_bar.visible = false
+	SaveManager.persist()
+	_apply_control_layout()
+	_sync_actor_visibility()
+	_pause_panel.visible = true
 
 
 func _change_lane(delta_lane: int) -> void:
@@ -724,9 +1003,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _finished:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+			_toggle_pause()
+			return
+		if _paused or _editing_controls:
+			return
 		match event.keycode:
-			KEY_ESCAPE, KEY_P:
-				_toggle_pause()
 			KEY_C:
 				_camera_mode = (_camera_mode + 1) % 4
 			KEY_V, KEY_E:
@@ -745,7 +1027,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _phase == "running":
 					_slide_timer = 0.68
 					AudioManager.play_slide()
-	elif event is InputEventScreenTouch and _phase == "running":
+	elif event is InputEventScreenTouch and _phase == "running" and not _paused and not _editing_controls:
 		if event.pressed:
 			_touch_start = event.position
 		else:
@@ -763,6 +1045,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _toggle_pause() -> void:
 	if _finished:
+		return
+	if _editing_controls:
+		_exit_edit_controls()
+		return
+	if _settings_panel and _settings_panel.visible:
+		_close_in_game_settings()
 		return
 	_paused = not _paused
 	_pause_panel.visible = _paused
@@ -906,9 +1194,22 @@ func _process(delta: float) -> void:
 	_check_completion()
 
 
+func _play_runner_anim(target: String, speed_scale: float = 1.0) -> void:
+	if not _runner_anim:
+		return
+	var exact: String = ActorFactory.find_anim_name(_runner_anim, target)
+	if exact == "":
+		return
+	_runner_anim.speed_scale = speed_scale
+	if _runner_cur_anim != exact:
+		_runner_cur_anim = exact
+		_runner_anim.play(exact)
+
+
 func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 	var target_spd: float = minf(38.0, 21.5 + _distance * 0.007) * (1.45 if (super_nitro or jetpack) else 1.0)
 	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-3.2 * dt))
+	_runner_action_timer = maxf(0.0, _runner_action_timer - dt)
 
 	if jetpack:
 		_player_y = lerpf(_player_y, 5.2, 1.0 - exp(-8.0 * dt))
@@ -925,6 +1226,10 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 			_jump_buffer = 0.0
 			_coyote_timer = 0.0
 			_slide_timer = 0.0
+			_runner_action_timer = 0.0
+			if _runner_is_custom:
+				_runner_cur_anim = ""
+				_play_runner_anim("jump", 1.05)
 		_player_vy -= 36.0 * dt
 		_player_y += _player_vy * dt
 		if _player_y <= 0.0:
@@ -936,11 +1241,23 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 	var prev_x: float = _player_x
 	_player_x = lerpf(_player_x, target_x, 1.0 - exp(-16.0 * dt))
 	var lean_z: float = clampf(-(target_x - prev_x) * 0.09, -0.28, 0.28)
-	_runner_node.position = Vector3(_player_x, _player_y, 0.0)
-	_runner_node.rotation = Vector3(-0.35 if _slide_timer > 0.0 else 0.08, 0.0, lean_z)
-	_runner_node.scale.y = 0.54 if _slide_timer > 0.0 else 1.0
-
-	if not _runner_is_custom:
+	# Note: v2 sheru_bhai.glb jump clip already moves the body upward, so avoid double vertical lift unless jetpack is active!
+	var visual_y: float = _player_y if (jetpack or not _runner_is_custom) else (_player_y * 0.18)
+	_runner_node.position = Vector3(_player_x, visual_y, 0.0)
+	if _runner_is_custom:
+		_runner_node.rotation = Vector3(0.0, 0.0, lean_z)
+		_runner_node.scale.y = 1.0
+		if _runner_action_timer > 0.0:
+			pass
+		elif not _is_grounded and not jetpack:
+			_play_runner_anim("jump", 1.05)
+		elif _slide_timer > 0.0:
+			_play_runner_anim("slide", 1.15)
+		else:
+			_play_runner_anim("run", clampf(_speed_ms / 22.0, 0.9, 1.65))
+	else:
+		_runner_node.rotation = Vector3(-0.35 if _slide_timer > 0.0 else 0.08, 0.0, lean_z)
+		_runner_node.scale.y = 0.54 if _slide_timer > 0.0 else 1.0
 		_run_cycle += dt * (_speed_ms * 0.56)
 		var swing: float = sin(_run_cycle) * 0.74
 		if not _is_grounded:
@@ -1010,7 +1327,10 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	_vehicle_node.position = Vector3(_player_x, 0.0, 0.0)
 	_vehicle_node.rotation = Vector3(0.0, _vehicle_yaw, _vehicle_roll)
 
-	if not _vehicle_is_custom:
+	if _vehicle_is_custom:
+		if _vehicle_anim:
+			_vehicle_anim.speed_scale = clampf(_speed_ms / 28.0, 0.6, 2.6)
+	else:
 		for w in _vehicle_wheels:
 			w.rotation.x -= _speed_ms * dt * 2.6
 		for fl in _vehicle_flames:
@@ -1295,6 +1615,9 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 				_invuln_timer = 0.65
 				_camera_trauma = 0.45
 				AudioManager.play_stumble()
+				_runner_action_timer = 0.48
+				_runner_cur_anim = ""
+				_play_runner_anim("stumble", 1.1)
 				_spawn_burst(Vector3(_player_x, _player_y + 1.0, 0.0), Color("#ffd43b"), 10, 7.5)
 				_trigger_flash(Color("#ff922b"), 0.30)
 				if OS.has_feature("mobile"):
@@ -1408,6 +1731,7 @@ func _check_completion() -> void:
 		SaveManager.record_run(final_score, _coins_run + bonus, int(_distance), final_drift, _near_misses, _vehicles_entered, _mode == "street_race" and won)
 		if won:
 			AudioManager.play_victory()
+			_play_runner_anim("victory", 1.0)
 		_result_title.text = "ROYAL VICTORY" if won else "RUN COMPLETE"
 		_result_stats.text = "%s\nScore: %d  |  Distance: %dm\nCoins Earned: +%d" % [reason, final_score, int(_distance), _coins_run + bonus]
 		_result_panel.visible = true

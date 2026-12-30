@@ -23,6 +23,7 @@ var _drawer_kind: String = ""
 var _style_tab: String = "suits"
 var _daily_btn: GameIconButton
 var _sound_btn: GameIconButton
+var _settings_panel: SettingsPanel
 var _hero_pop: float = 0.0
 var _mat_glass: StandardMaterial3D
 var _mat_tire: StandardMaterial3D
@@ -121,6 +122,12 @@ func _spawn_hero_lion(parent: Node) -> void:
 	hero_root.position = Vector3(-1.35, 0.0, -3.2)
 	hero_root.rotation_degrees = Vector3(0.0, 162.0, 0.0)
 	parent.add_child(hero_root)
+	if bool(_hero_data.get("is_custom", false)):
+		var ap: AnimationPlayer = _hero_data.get("anim_player", null) as AnimationPlayer
+		if ap:
+			var idle_n: String = ActorFactory.find_anim_name(ap, "idle")
+			if idle_n != "":
+				ap.play(idle_n)
 	_hero_pop = 1.0
 
 
@@ -130,6 +137,7 @@ func _spawn_hero_car(parent: Node) -> void:
 	var vid: String = str(SaveManager.data["selected_vehicle"])
 	var custom: Node3D = ActorFactory.try_load_glb("res://assets/models/%s.glb" % vid)
 	if custom:
+		ActorFactory.setup_vehicle_drive_anim(custom, false)
 		_hero_car = custom
 	else:
 		var paint_hex: String = str(SaveManager.data["vehicle_paints"].get(vid, "#f5f2ea"))
@@ -153,7 +161,7 @@ func _setup_arcade_hud() -> void:
 	root.add_child(top_l)
 
 	var gear_btn: GameIconButton = UiTheme.make_icon_button("gear", Vector2(56, 56), UiTheme.COLOR_TEXT, "", Color(0.10, 0.24, 0.45, 0.90), true)
-	gear_btn.pressed.connect(_cycle_quality)
+	gear_btn.pressed.connect(_open_settings)
 	top_l.add_child(gear_btn)
 
 	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
@@ -274,6 +282,27 @@ func _setup_arcade_hud() -> void:
 	_drawer_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_drawer_list)
 
+	# Full Settings Modal (BGM/SFX sliders, Graphics, Touch Control sizing & layout)
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.visible = false
+	_settings_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_settings_panel.position = Vector2(-230, -220)
+	_settings_panel.setup(false)
+	_settings_panel.closed.connect(func():
+		_settings_panel.visible = false
+	)
+	_settings_panel.controls_changed.connect(func():
+		var m: bool = bool(SaveManager.data["settings"]["muted"])
+		if m:
+			AudioManager.set_bgm_mode("off")
+		else:
+			AudioManager.set_bgm_mode("menu")
+		if _sound_btn:
+			_sound_btn.icon_kind = "sound_off" if m else "sound_on"
+			_sound_btn.queue_redraw()
+	)
+	root.add_child(_settings_panel)
+
 
 func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.05)
@@ -335,6 +364,13 @@ func _toggle_mute() -> void:
 	if _sound_btn:
 		_sound_btn.icon_kind = "sound_off" if muted else "sound_on"
 		_sound_btn.queue_redraw()
+
+
+func _open_settings() -> void:
+	_drawer_panel.visible = false
+	if _settings_panel:
+		_settings_panel.refresh_values()
+		_settings_panel.visible = not _settings_panel.visible
 
 
 func _cycle_quality() -> void:
