@@ -4,7 +4,7 @@ const LANE_POSITIONS: Array[float] = [-3.6, 0.0, 3.6]
 const ROAD_HALF_WIDTH: float = 6.2
 const STREET_RACE_DISTANCE: float = 1200.0
 const TRAFFIC_CHALLENGE_TARGET: int = 12
-const DRIFT_CHALLENGE_TARGET: int = 3500.0
+const DRIFT_CHALLENGE_TARGET: int = 3500
 const TIMED_CHALLENGE_DURATION: float = 60.0
 
 const VEHICLES: Array[Dictionary] = [
@@ -208,7 +208,7 @@ func get_vehicle_spec(vehicle_id: String) -> Dictionary:
 
 
 func get_biome_for_distance(distance_m: float) -> String:
-	var idx: int = int(floor(max(0.0, distance_m) / 350.0)) % BIOME_ORDER.size()
+	var idx: int = int(floor(maxf(0.0, distance_m) / 350.0)) % BIOME_ORDER.size()
 	return BIOME_ORDER[idx]
 
 
@@ -216,4 +216,4 @@ func pick_dialogue(key: String) -> String:
 	var list: Array = DIALOGUES.get(key, [])
 	if list.is_empty():
 		return ""
-	return list[randi() % list.size()]
+	return str(list[randi() % list.size()])

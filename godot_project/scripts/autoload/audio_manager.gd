@@ -48,25 +48,25 @@ func _process(_delta: float) -> void:
 
 	# Fill engine buffer
 	if _engine_playback:
-		var frames := _engine_playback.get_frames_available()
-		var freq := 52.0 + _engine_rpm * 140.0 + (38.0 if _nitro_active else 0.0)
-		var inc := freq / SAMPLE_RATE
-		var amp := (0.14 if _nitro_active else 0.09) * sfx_vol if _engine_active else 0.0
+		var frames: int = _engine_playback.get_frames_available()
+		var freq: float = 52.0 + _engine_rpm * 140.0 + (38.0 if _nitro_active else 0.0)
+		var inc: float = freq / SAMPLE_RATE
+		var amp: float = (0.14 if _nitro_active else 0.09) * sfx_vol if _engine_active else 0.0
 		for i in range(frames):
 			_engine_phase = fmod(_engine_phase + inc, 1.0)
-			var saw := (_engine_phase * 2.0 - 1.0) * 0.65
-			var sub := sin(_engine_phase * TAU * 0.5) * 0.35
-			var sample := (saw + sub) * amp
+			var saw: float = (_engine_phase * 2.0 - 1.0) * 0.65
+			var sub: float = sin(_engine_phase * TAU * 0.5) * 0.35
+			var sample: float = (saw + sub) * amp
 			_engine_playback.push_frame(Vector2(sample, sample))
 
 	# Fill one-shot SFX buffer
 	if _sfx_playback:
-		var frames := _sfx_playback.get_frames_available()
+		var frames: int = _sfx_playback.get_frames_available()
 		for i in range(frames):
-			var sample := 0.0
+			var sample: float = 0.0
 			if _tone_time < _tone_dur and _tone_dur > 0.001:
-				var t := _tone_time / _tone_dur
-				var cur_f := lerp(_tone_freq, _tone_end_freq, t)
+				var t: float = _tone_time / _tone_dur
+				var cur_f: float = lerpf(_tone_freq, _tone_end_freq, t)
 				sample = sin(_tone_time * TAU * cur_f) * _tone_amp * (1.0 - t) * sfx_vol
 				_tone_time += 1.0 / SAMPLE_RATE
 			_sfx_playback.push_frame(Vector2(sample, sample))
@@ -74,7 +74,7 @@ func _process(_delta: float) -> void:
 
 func set_driving_audio(active: bool, rpm_ratio: float, nitro: bool) -> void:
 	_engine_active = active
-	_engine_rpm = clamp(rpm_ratio, 0.0, 1.0)
+	_engine_rpm = clampf(rpm_ratio, 0.0, 1.0)
 	_nitro_active = nitro
 
 
@@ -87,7 +87,7 @@ func _trigger_tone(start_f: float, end_f: float, dur: float, amp: float) -> void
 
 
 func play_coin(combo: int = 1) -> void:
-	var p := 740.0 + min(combo, 12) * 42.0
+	var p: float = 740.0 + float(mini(combo, 12)) * 42.0
 	_trigger_tone(p, p * 1.45, 0.12, 0.22)
 
 

@@ -51,7 +51,7 @@ func _ready() -> void:
 	left.add_child(header)
 
 	var icon := TextureRect.new()
-	icon.texture = load("res://assets/icon.jpg") as Texture2D
+	icon.texture = load("res://assets/icon.png") as Texture2D
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.custom_minimum_size = Vector2(96, 96)
 	header.add_child(icon)
@@ -142,33 +142,33 @@ func _ready() -> void:
 func _cycle_mode() -> void:
 	var ids: Array[String] = []
 	for m in GameData.GAME_MODES:
-		ids.append(m["id"])
-	var idx := (ids.find(GameData.selected_mode) + 1) % ids.size()
+		ids.append(str(m["id"]))
+	var idx: int = (ids.find(GameData.selected_mode) + 1) % ids.size()
 	GameData.selected_mode = ids[idx]
 	_refresh_labels()
 
 
 func _cycle_biome() -> void:
-	var idx := (GameData.BIOME_ORDER.find(GameData.selected_biome) + 1) % GameData.BIOME_ORDER.size()
+	var idx: int = (GameData.BIOME_ORDER.find(GameData.selected_biome) + 1) % GameData.BIOME_ORDER.size()
 	GameData.selected_biome = GameData.BIOME_ORDER[idx]
 	_refresh_labels()
 
 
 func _cycle_weather() -> void:
-	var ws := ["sunset", "day", "night", "monsoon"]
-	var idx := (ws.find(GameData.selected_weather) + 1) % ws.size()
+	var ws: Array[String] = ["sunset", "day", "night", "monsoon"]
+	var idx: int = (ws.find(GameData.selected_weather) + 1) % ws.size()
 	GameData.selected_weather = ws[idx]
 	_refresh_labels()
 
 
 func _refresh_labels() -> void:
 	_coins_lbl.text = "Coins: %d   ·   Best Score: %d" % [int(SaveManager.data["coins"]), int(SaveManager.data["best_score"])]
-	var mode_name := GameData.selected_mode
+	var mode_name: String = GameData.selected_mode
 	for m in GameData.GAME_MODES:
-		if m["id"] == GameData.selected_mode:
-			mode_name = m["name"]
+		if str(m["id"]) == GameData.selected_mode:
+			mode_name = str(m["name"])
 	_mode_btn.text = "Mode: %s" % mode_name
-	_biome_btn.text = "World: %s" % GameData.BIOMES[GameData.selected_biome]["name"]
+	_biome_btn.text = "World: %s" % str(GameData.BIOMES[GameData.selected_biome]["name"])
 	_weather_btn.text = GameData.selected_weather.capitalize()
 	if SaveManager.can_claim_daily():
 		var amt: int = GameData.DAILY_REWARDS[int(SaveManager.data["daily_day"])]
@@ -188,10 +188,10 @@ func _refresh_garage() -> void:
 	_garage_list.add_child(title)
 
 	for v in GameData.VEHICLES:
-		var vid: String = v["id"]
+		var vid: String = str(v["id"])
 		var owned: bool = SaveManager.data["unlocked_vehicles"].has(vid)
-		var equipped: bool = (SaveManager.data["selected_vehicle"] == vid)
-		var btn := Button.new()
+		var equipped: bool = (str(SaveManager.data["selected_vehicle"]) == vid)
+		var btn: Button = Button.new()
 		if equipped:
 			btn.text = "%s (EQUIPPED)" % v["name"]
 		elif owned:

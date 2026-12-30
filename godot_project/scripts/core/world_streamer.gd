@@ -117,7 +117,7 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 
 	for i in range(CHUNK_COUNT):
 		var root := Node3D.new()
-		var base_z := 28.0 - i * CHUNK_LEN
+		var base_z: float = 28.0 - float(i) * CHUNK_LEN
 		root.position.z = base_z
 		add_child(root)
 
@@ -142,7 +142,7 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 
 		# Mumbai City Towers
 		var city_grp := Node3D.new()
-		var h1 := 20.0 + float(i % 4) * 9.0
+		var h1: float = 20.0 + float(i % 4) * 9.0
 		var tower := MeshInstance3D.new()
 		var tm := BoxMesh.new()
 		tm.size = Vector3(11.0, h1, 14.0)
@@ -286,10 +286,10 @@ func update_stream(distance_m: float) -> void:
 	_uv_scroll = distance_m * 0.08
 	_road_mat.uv1_offset.y = _uv_scroll
 
-	var total_span := float(CHUNK_COUNT) * CHUNK_LEN
+	var total_span: float = float(CHUNK_COUNT) * CHUNK_LEN
 	for c in _chunks:
-		var node := c["node"] as Node3D
-		var wrapped := fmod(float(c["base_z"]) + distance_m + total_span, total_span) - (total_span - 40.0)
+		var node: Node3D = c["node"] as Node3D
+		var wrapped: float = fmod(float(c["base_z"]) + distance_m + total_span, total_span) - (total_span - 40.0)
 		node.position.z = wrapped
 
 

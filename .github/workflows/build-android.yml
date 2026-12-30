@@ -2,8 +2,8 @@ name: Build Android APK & Play Store AAB
 
 on:
   push:
-    branches: [ main, master ]
     tags: [ 'v*.*.*' ]
+    branches: [ '**' ]
   workflow_dispatch: # Lets you click "Run workflow" manually inside GitHub Actions!
 
 jobs:
@@ -23,6 +23,94 @@ jobs:
         run: |
           mkdir -p godot_project/build/android
           ls -la godot_project/
+
+      - name: Configure Godot 4.3 Export Templates, JDK & Android SDK
+        run: |
+          set -euo pipefail
+          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+          ROOT_TEMPLATES="/root/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
+
+          # GitHub Actions overrides HOME=/github/home, so mirror templates from /root if present
+          if [ ! -f "$TEMPLATES_DIR/android_debug.apk" ] && [ -f "$ROOT_TEMPLATES/android_debug.apk" ]; then
+            rm -rf "$TEMPLATES_DIR"
+            ln -s "$ROOT_TEMPLATES" "$TEMPLATES_DIR"
+            echo "Linked Godot 4.3 export templates from $ROOT_TEMPLATES -> $TEMPLATES_DIR"
+          fi
+
+          # Fallback: download official 4.3-stable templates if still missing
+          if [ ! -f "$TEMPLATES_DIR/android_debug.apk" ]; then
+            echo "Downloading Godot 4.3-stable export templates..."
+            TMP_TPZ="/tmp/godot_templates.tpz"
+            curl -fsSL -o "$TMP_TPZ" "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+            mkdir -p "$TEMPLATES_DIR"
+            unzip -q "$TMP_TPZ" -d /tmp/godot_templates_unpack
+            mv /tmp/godot_templates_unpack/templates/* "$TEMPLATES_DIR/"
+            rm -rf "$TMP_TPZ" /tmp/godot_templates_unpack
+          fi
+          ls -lh "$TEMPLATES_DIR/android_debug.apk"
+
+          # Locate Java SDK (JDK 17)
+          JAVA_PATH="${JAVA_HOME:-}"
+          if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/java" ]; then
+            if command -v java >/dev/null 2>&1; then
+              JAVA_PATH="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+            fi
+          fi
+          if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/javac" ]; then
+            for cand in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/default-java; do
+              if [ -x "$cand/bin/javac" ]; then
+                JAVA_PATH="$cand"
+                break
+              fi
+            done
+          fi
+          if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/javac" ]; then
+            apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless >/dev/null
+            JAVA_PATH="/usr/lib/jvm/java-17-openjdk-amd64"
+          fi
+          echo "Using JAVA_HOME=$JAVA_PATH"
+
+          # Locate Android SDK
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          for cand in "$SDK_PATH" /usr/lib/android-sdk /opt/android-sdk /root/android-sdk /root/Android/Sdk; do
+            if [ -n "$cand" ] && [ -d "$cand" ]; then
+              SDK_PATH="$cand"
+              break
+            fi
+          done
+          echo "Using ANDROID_SDK=$SDK_PATH"
+
+          # Ensure debug keystore exists
+          DEBUG_KS="/root/.android/debug.keystore"
+          if [ ! -f "$DEBUG_KS" ]; then
+            DEBUG_KS="$HOME/.android/debug.keystore"
+            mkdir -p "$HOME/.android"
+            if [ ! -f "$DEBUG_KS" ]; then
+              "$JAVA_PATH/bin/keytool" -keyalg RSA -genkeypair \
+                -alias androiddebugkey -keypass android \
+                -keystore "$DEBUG_KS" -storepass android \
+                -dname "CN=Android Debug,O=Android,C=US" \
+                -validity 9999 -deststoretype pkcs12
+            fi
+          fi
+          echo "Using DEBUG_KEYSTORE=$DEBUG_KS"
+
+          # Write Godot 4.3 editor settings so headless exports see JDK, SDK & debug keystore
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_PATH"
+          export/android/android_sdk_path = "$SDK_PATH"
+          export/android/debug_keystore = "$DEBUG_KS"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+          # Also mirror into /root/.config/godot if writable
+          mkdir -p /root/.config/godot || true
+          cp "$HOME/.config/godot/editor_settings-4.3.tres" /root/.config/godot/editor_settings-4.3.tres || true
 
       - name: Restore Optional Release Keystore (if configured in GitHub Secrets)
         id: keystore
@@ -53,7 +141,10 @@ jobs:
         working-directory: godot_project
         run: |
           if [ ! -d "android/build" ]; then
-            TEMPLATE_ZIP="/root/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+            TEMPLATE_ZIP="$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+            if [ ! -f "$TEMPLATE_ZIP" ]; then
+              TEMPLATE_ZIP="/root/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+            fi
             if [ -f "$TEMPLATE_ZIP" ]; then
               mkdir -p android/build
               unzip -q "$TEMPLATE_ZIP" -d android/build

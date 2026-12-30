@@ -57,7 +57,7 @@ func load_save() -> Dictionary:
 		if FileAccess.file_exists(path):
 			var f := FileAccess.open(path, FileAccess.READ)
 			if f:
-				var parsed = JSON.parse_string(f.get_as_text())
+				var parsed: Variant = JSON.parse_string(f.get_as_text())
 				f.close()
 				if typeof(parsed) == TYPE_DICTIONARY:
 					return _merge_defaults(default_save(), parsed)
@@ -112,9 +112,9 @@ func claim_daily() -> int:
 func record_run(score: int, coins_earned: int, distance_m: int, drift_pts: int, near_miss: int, entered_cars: int, won_race: bool) -> void:
 	data["coins"] = int(data["coins"]) + coins_earned
 	data["total_coins"] = int(data["total_coins"]) + coins_earned
-	data["best_score"] = max(int(data["best_score"]), score)
-	data["best_distance"] = max(int(data["best_distance"]), distance_m)
-	data["best_drift"] = max(int(data["best_drift"]), drift_pts)
+	data["best_score"] = maxi(int(data["best_score"]), score)
+	data["best_distance"] = maxi(int(data["best_distance"]), distance_m)
+	data["best_drift"] = maxi(int(data["best_drift"]), drift_pts)
 	data["total_distance"] = int(data["total_distance"]) + distance_m
 	data["near_misses"] = int(data["near_misses"]) + near_miss
 	data["vehicles_entered"] = int(data["vehicles_entered"]) + entered_cars

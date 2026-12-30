@@ -392,7 +392,7 @@ func _setup_hud() -> void:
 	left_btn.position = Vector2(20, -96)
 	left_btn.button_down.connect(func():
 		if _phase == "running":
-			_lane = clamp(_lane - 1, 0, 2)
+			_lane = clampi(_lane - 1, 0, 2)
 		else:
 			_touch_left = true
 	)
@@ -406,7 +406,7 @@ func _setup_hud() -> void:
 	right_btn.position = Vector2(118, -96)
 	right_btn.button_down.connect(func():
 		if _phase == "running":
-			_lane = clamp(_lane + 1, 0, 2)
+			_lane = clampi(_lane + 1, 0, 2)
 		else:
 			_touch_right = true
 	)
@@ -517,10 +517,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_hybrid()
 			KEY_LEFT, KEY_A:
 				if _phase == "running":
-					_lane = clamp(_lane - 1, 0, 2)
+					_lane = clampi(_lane - 1, 0, 2)
 			KEY_RIGHT, KEY_D:
 				if _phase == "running":
-					_lane = clamp(_lane + 1, 0, 2)
+					_lane = clampi(_lane + 1, 0, 2)
 			KEY_UP, KEY_W, KEY_SPACE:
 				if _phase == "running":
 					_jump_buffer = 0.14
@@ -535,8 +535,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			var delta_v: Vector2 = event.position - _touch_start
 			if delta_v.length() > 36.0:
-				if abs(delta_v.x) > abs(delta_v.y):
-					_lane = clamp(_lane + (1 if delta_v.x > 0 else -1), 0, 2)
+				if absf(delta_v.x) > absf(delta_v.y):
+					_lane = clampi(_lane + (1 if delta_v.x > 0 else -1), 0, 2)
 				elif delta_v.y < 0:
 					_jump_buffer = 0.14
 					AudioManager.play_jump()
@@ -567,8 +567,8 @@ func _enter_driving() -> void:
 	_phase = "driving"
 	_vehicle_charge = 0.0
 	_fuel = 100.0
-	_nitro = max(_nitro, 65.0)
-	_speed_ms = max(38.0, _speed_ms * 1.6)
+	_nitro = maxf(_nitro, 65.0)
+	_speed_ms = maxf(38.0, _speed_ms * 1.6)
 	_vehicles_entered += 1
 	_invuln_timer = 1.3
 	_sync_actor_visibility()
@@ -604,11 +604,11 @@ func _process(delta: float) -> void:
 			_dialogue_lbl.text = ""
 
 	if _hitstop_timer > 0.0:
-		_hitstop_timer = max(0.0, _hitstop_timer - dt)
+		_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
 		return
 
-	_invuln_timer = max(0.0, _invuln_timer - dt)
-	_camera_trauma = max(0.0, _camera_trauma - 1.8 * dt)
+	_invuln_timer = maxf(0.0, _invuln_timer - dt)
+	_camera_trauma = maxf(0.0, _camera_trauma - 1.8 * dt)
 	if _combo_timer > 0.0:
 		_combo_timer -= dt
 		if _combo_timer <= 0.0:
@@ -620,12 +620,12 @@ func _process(delta: float) -> void:
 		if float(_active_powerups[key]) <= 0.0:
 			_active_powerups.erase(key)
 
-	var has_magnet := _active_powerups.has("magnet")
-	var has_shield := _active_powerups.has("shield")
-	var has_super_nitro := _active_powerups.has("super_nitro")
-	var has_bodyguards := _active_powerups.has("bodyguard")
-	var has_jetpack := _active_powerups.has("jetpack")
-	var has_aura := _active_powerups.has("golden_aura")
+	var has_magnet: bool = _active_powerups.has("magnet")
+	var has_shield: bool = _active_powerups.has("shield")
+	var has_super_nitro: bool = _active_powerups.has("super_nitro")
+	var has_bodyguards: bool = _active_powerups.has("bodyguard")
+	var has_jetpack: bool = _active_powerups.has("jetpack")
+	var has_aura: bool = _active_powerups.has("golden_aura")
 
 	# Simulation Step
 	if _phase == "running":
@@ -634,13 +634,13 @@ func _process(delta: float) -> void:
 	else:
 		_step_driving(dt, has_super_nitro)
 
-	var dist_step := _speed_ms * dt
+	var dist_step: float = _speed_ms * dt
 	_distance += dist_step
-	var mult := (2 if has_aura else 1) * (1 + mini(4, _combo / 10))
+	var mult: int = (2 if has_aura else 1) * (1 + mini(4, int(floor(float(_combo) / 10.0))))
 	_score += dist_step * 2.2 * float(mult)
 
 	if _mode == "endless_rush":
-		var next_biome := GameData.get_biome_for_distance(_distance)
+		var next_biome: String = GameData.get_biome_for_distance(_distance)
 		if next_biome != _biome:
 			_biome = next_biome
 			_world.apply_biome_and_weather(_biome, _weather)
@@ -652,17 +652,17 @@ func _process(delta: float) -> void:
 		_world.set_finish_arch_remaining(-1.0)
 
 	if _mode == "traffic_challenge" or _mode == "drift_challenge":
-		_challenge_timer = max(0.0, _challenge_timer - dt)
+		_challenge_timer = maxf(0.0, _challenge_timer - dt)
 
 	# Bodyguard SUV Escorts
 	for i in range(_bodyguards.size()):
 		_bodyguards[i].visible = has_bodyguards
 		if has_bodyguards:
-			var bx := clampf(_player_x + (-3.4 if i == 0 else 3.4), -GameData.ROAD_HALF_WIDTH + 1.2, GameData.ROAD_HALF_WIDTH - 1.2)
+			var bx: float = clampf(_player_x + (-3.4 if i == 0 else 3.4), -GameData.ROAD_HALF_WIDTH + 1.2, GameData.ROAD_HALF_WIDTH - 1.2)
 			_bodyguards[i].position = Vector3(bx, 0.0, -4.6)
 
 	_spawn_cursor += dist_step
-	var interval := 28.0 if _mode == "traffic_challenge" else 35.0
+	var interval: float = 28.0 if _mode == "traffic_challenge" else 35.0
 	if _spawn_cursor >= interval:
 		_spawn_cursor = 0.0
 		_spawn_obstacle_row(-145.0)
@@ -676,7 +676,7 @@ func _process(delta: float) -> void:
 
 
 func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
-	var target_spd := minf(36.0, 20.5 + _distance * 0.0065) * (1.45 if (super_nitro or jetpack) else 1.0)
+	var target_spd: float = minf(36.0, 20.5 + _distance * 0.0065) * (1.45 if (super_nitro or jetpack) else 1.0)
 	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-3.0 * dt))
 
 	if jetpack:
@@ -685,9 +685,9 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 		_is_grounded = false
 		_slide_timer = 0.0
 	else:
-		_coyote_timer = 0.1 if _is_grounded else max(0.0, _coyote_timer - dt)
-		_jump_buffer = max(0.0, _jump_buffer - dt)
-		_slide_timer = max(0.0, _slide_timer - dt)
+		_coyote_timer = 0.1 if _is_grounded else maxf(0.0, _coyote_timer - dt)
+		_jump_buffer = maxf(0.0, _jump_buffer - dt)
+		_slide_timer = maxf(0.0, _slide_timer - dt)
 
 		if _jump_buffer > 0.0 and _coyote_timer > 0.0:
 			_player_vy = 13.8
@@ -711,37 +711,37 @@ func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
 
 func _step_driving(dt: float, super_nitro: bool) -> void:
 	var vid: String = str(SaveManager.data["selected_vehicle"])
-	var spec := GameData.get_vehicle_spec(vid)
+	var spec: Dictionary = GameData.get_vehicle_spec(vid)
 	var upg: Dictionary = SaveManager.data["vehicle_upgrades"].get(vid, {"engine": 1, "nitro": 1, "handling": 1})
-	var top_ms := (float(spec["top_speed_kmh"]) + float(upg["engine"] - 1) * 14.0) / 3.6
-	var sens := float(SaveManager.data["settings"]["steering_sensitivity"])
+	var top_ms: float = (float(spec["top_speed_kmh"]) + float(int(upg["engine"]) - 1) * 14.0) / 3.6
+	var sens: float = float(SaveManager.data["settings"]["steering_sensitivity"])
 
-	var steer := 0.0
+	var steer: float = 0.0
 	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or _touch_left:
 		steer -= 1.0
 	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) or _touch_right:
 		steer += 1.0
-	var brake := Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S)
-	var handbrake := Input.is_key_pressed(KEY_SPACE) or _touch_drift
-	var nitro_key := Input.is_key_pressed(KEY_SHIFT) or _touch_nitro
+	var brake: bool = Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S)
+	var handbrake: bool = Input.is_key_pressed(KEY_SPACE) or _touch_drift
+	var nitro_key: bool = Input.is_key_pressed(KEY_SHIFT) or _touch_nitro
 
-	var surf_grip := 0.72 if _weather == "monsoon" else (0.78 if GameData.BIOMES[_biome]["surface"] == "sand" else 1.0)
+	var surf_grip: float = 0.72 if _weather == "monsoon" else (0.78 if str(GameData.BIOMES[_biome]["surface"]) == "sand" else 1.0)
 	_is_nitro_active = super_nitro or (nitro_key and _nitro > 2.0)
 
 	if _is_nitro_active and not super_nitro:
-		_nitro = max(0.0, _nitro - 25.0 * dt)
+		_nitro = maxf(0.0, _nitro - 25.0 * dt)
 	else:
-		_nitro = min(100.0, _nitro + (14.0 if _is_drifting else 4.5) * dt)
+		_nitro = minf(100.0, _nitro + (14.0 if _is_drifting else 4.5) * dt)
 
-	var accel := (16.0 + float(spec["acceleration"]) * 0.2) * (1.7 if _is_nitro_active else 1.0)
+	var accel: float = (16.0 + float(spec["acceleration"]) * 0.2) * (1.7 if _is_nitro_active else 1.0)
 	if brake:
 		_speed_ms -= 28.0 * dt
 	else:
 		_speed_ms += accel * 0.8 * dt
 	_speed_ms = clampf(_speed_ms, 20.0, top_ms * (1.28 if _is_nitro_active else 1.0))
 
-	_is_drifting = abs(steer) > 0.25 and handbrake
-	var target_vx := steer * (10.5 + float(spec["handling"]) * 0.08) * sens * surf_grip * (1.22 if _is_drifting else 1.0)
+	_is_drifting = absf(steer) > 0.25 and handbrake
+	var target_vx: float = steer * (10.5 + float(spec["handling"]) * 0.08) * sens * surf_grip * (1.22 if _is_drifting else 1.0)
 	_player_vx = lerpf(_player_vx, target_vx, 1.0 - exp(-(4.2 if _is_drifting else 10.5) * dt))
 	_player_x = clampf(_player_x + _player_vx * dt, -GameData.ROAD_HALF_WIDTH + 1.15, GameData.ROAD_HALF_WIDTH - 1.15)
 
@@ -757,11 +757,11 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	_vehicle_node.position = Vector3(_player_x, 0.0, 0.0)
 	_vehicle_node.rotation = Vector3(0.0, _vehicle_yaw, _vehicle_roll)
 
-	var rpm := clampf(_speed_ms / max(1.0, top_ms), 0.2, 1.0)
+	var rpm: float = clampf(_speed_ms / maxf(1.0, top_ms), 0.2, 1.0)
 	AudioManager.set_driving_audio(true, rpm, _is_nitro_active)
 
 	if _mode == "endless_rush":
-		_fuel = max(0.0, _fuel - (5.0 if _is_nitro_active else 3.2) * dt)
+		_fuel = maxf(0.0, _fuel - (5.0 if _is_nitro_active else 3.2) * dt)
 		if _fuel <= 0.0:
 			_exit_driving()
 
@@ -790,7 +790,7 @@ func _spawn_coin_line(lane: int, start_z: float, count: int, y_pos: float) -> vo
 
 
 func _spawn_obstacle_row(z_pos: float) -> void:
-	var open_lane := randi() % 3
+	var open_lane: int = randi() % 3
 	for lane in range(3):
 		if lane == open_lane:
 			if randf() < 0.6:
@@ -800,8 +800,8 @@ func _spawn_obstacle_row(z_pos: float) -> void:
 			continue
 		if randf() > (0.85 if _mode == "traffic_challenge" else 0.62):
 			continue
-		var color := Color("#c92a2a") if randf() < 0.5 else Color("#1f4e8c")
-		var obs := _build_fallback_car(color)
+		var color: Color = Color("#c92a2a") if randf() < 0.5 else Color("#1f4e8c")
+		var obs: Node3D = _build_fallback_car(color)
 		var x: float = GameData.LANE_POSITIONS[lane]
 		obs.position = Vector3(x, 0.0, z_pos)
 		add_child(obs)
@@ -809,8 +809,8 @@ func _spawn_obstacle_row(z_pos: float) -> void:
 
 
 func _spawn_powerup(lane: int, z_pos: float) -> void:
-	var keys := GameData.POWER_UPS.keys()
-	var pid: String = keys[randi() % keys.size()]
+	var keys: Array = GameData.POWER_UPS.keys()
+	var pid: String = str(keys[randi() % keys.size()])
 	var meta: Dictionary = GameData.POWER_UPS[pid]
 	var m := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -828,33 +828,33 @@ func _spawn_powerup(lane: int, z_pos: float) -> void:
 
 
 func _spawn_rivals() -> void:
-	var defs := [
+	var defs: Array[Dictionary] = [
 		{"color": "#dc2626", "lane": 0, "speed": 52.0, "policy": "blocker"},
 		{"color": "#16a34a", "lane": 2, "speed": 56.0, "policy": "apex"},
 		{"color": "#2563eb", "lane": 1, "speed": 59.0, "policy": "sprinter"},
 	]
 	for i in range(defs.size()):
 		var d: Dictionary = defs[i]
-		var car := _build_fallback_car(Color(d["color"]))
+		var car: Node3D = _build_fallback_car(Color(str(d["color"])))
 		var rx: float = GameData.LANE_POSITIONS[int(d["lane"])]
-		var dist := 18.0 + float(i) * 14.0
+		var dist: float = 18.0 + float(i) * 14.0
 		car.position = Vector3(rx, 0.0, -dist)
 		add_child(car)
-		_rivals.append({"node": car, "x": rx, "dist": dist, "speed": float(d["speed"]), "policy": d["policy"]})
+		_rivals.append({"node": car, "x": rx, "dist": dist, "speed": float(d["speed"]), "policy": str(d["policy"])})
 
 
 func _update_rivals(dt: float) -> void:
 	for r in _rivals:
-		var spd := float(r["speed"])
-		var gap := _distance - float(r["dist"])
+		var spd: float = float(r["speed"])
+		var gap: float = _distance - float(r["dist"])
 		if gap > 30.0:
 			spd += 6.0
 		elif gap < -40.0:
 			spd -= 5.0
 		r["dist"] = float(r["dist"]) + spd * dt
-		if r["policy"] == "apex":
+		if str(r["policy"]) == "apex":
 			r["x"] = lerpf(float(r["x"]), sin(_elapsed * 0.9) * 3.6, dt * 3.0)
-		var rel_z := -(float(r["dist"]) - _distance)
+		var rel_z: float = -(float(r["dist"]) - _distance)
 		(r["node"] as Node3D).position = Vector3(float(r["x"]), 0.0, rel_z)
 
 
@@ -862,21 +862,21 @@ func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 	for i in range(_pickups.size() - 1, -1, -1):
 		var p: Dictionary = _pickups[i]
 		p["z"] = float(p["z"]) + _speed_ms * dt
-		var n := p["node"] as Node3D
+		var n: Node3D = p["node"] as Node3D
 		n.rotation.y += dt * 3.0
-		if p["kind"] == "coin" and magnet and float(p["z"]) > -22.0 and float(p["z"]) < 4.0:
+		if str(p["kind"]) == "coin" and magnet and float(p["z"]) > -22.0 and float(p["z"]) < 4.0:
 			p["x"] = lerpf(float(p["x"]), _player_x, 1.0 - exp(-12.0 * dt))
 		n.position = Vector3(float(p["x"]), float(p["y"]), float(p["z"]))
 
-		if abs(float(p["x"]) - _player_x) < 1.5 and abs(float(p["z"])) < 2.2:
-			if p["kind"] == "coin":
-				var val := 2 if aura else 1
+		if absf(float(p["x"]) - _player_x) < 1.5 and absf(float(p["z"])) < 2.2:
+			if str(p["kind"]) == "coin":
+				var val: int = 2 if aura else 1
 				_coins_run += val
 				_score += float(val * 25)
 				_combo += 1
 				_combo_timer = 2.5
 				if _phase == "running":
-					_vehicle_charge = min(100.0, _vehicle_charge + 6.0)
+					_vehicle_charge = minf(100.0, _vehicle_charge + 6.0)
 				AudioManager.play_coin(_combo)
 			else:
 				var pid: String = str(p["kind"])
@@ -892,8 +892,8 @@ func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: bool) -> void:
 	for i in range(_obstacles.size() - 1, -1, -1):
 		var o: Dictionary = _obstacles[i]
-		o["z"] = float(o["z"]) + max(4.0, _speed_ms - float(o["speed"])) * dt
-		var n := o["node"] as Node3D
+		o["z"] = float(o["z"]) + maxf(4.0, _speed_ms - float(o["speed"])) * dt
+		var n: Node3D = o["node"] as Node3D
 		n.position = Vector3(float(o["x"]), 0.0, float(o["z"]))
 
 		if bodyguards and float(o["z"]) > -11.0 and float(o["z"]) < 2.0:
@@ -902,13 +902,13 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 			_score += 180.0
 			continue
 
-		if not bool(o["near"]) and float(o["z"]) > 2.0 and abs(float(o["x"]) - _player_x) < 3.6:
+		if not bool(o["near"]) and float(o["z"]) > 2.0 and absf(float(o["x"]) - _player_x) < 3.6:
 			o["near"] = true
 			_near_misses += 1
 			_score += 150.0
-			_nitro = min(100.0, _nitro + 10.0)
+			_nitro = minf(100.0, _nitro + 10.0)
 
-		if abs(float(o["x"]) - _player_x) < 1.35 and abs(float(o["z"])) < 2.4 and _player_y < 1.3:
+		if absf(float(o["x"]) - _player_x) < 1.35 and absf(float(o["z"])) < 2.4 and _player_y < 1.3:
 			if super_nitro:
 				_score += 120.0
 			elif shield:
@@ -927,7 +927,7 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 				elif _mode == "endless_rush" or _mode == "traffic_challenge":
 					_health -= 1
 				else:
-					_speed_ms = max(18.0, _speed_ms * 0.55)
+					_speed_ms = maxf(18.0, _speed_ms * 0.55)
 			n.queue_free()
 			_obstacles.remove_at(i)
 		elif float(o["z"]) > 18.0:
@@ -946,7 +946,7 @@ func _update_camera(dt: float) -> void:
 		look_pos = Vector3(_player_x, 1.2, -24.0)
 	elif _phase == "driving" and _camera_mode == 3:
 		target_pos = Vector3(_player_x * 0.5 + sin(_elapsed * 0.7) * 2.2, 2.7, 8.2)
-	var shake := _camera_trauma * _camera_trauma
+	var shake: float = _camera_trauma * _camera_trauma
 	if shake > 0.002:
 		target_pos.x += (randf() - 0.5) * shake
 		target_pos.y += (randf() - 0.5) * shake
@@ -955,7 +955,7 @@ func _update_camera(dt: float) -> void:
 
 
 func _get_race_position() -> int:
-	var pos := 1
+	var pos: int = 1
 	for r in _rivals:
 		if float(r["dist"]) > _distance:
 			pos += 1
@@ -984,9 +984,9 @@ func _update_hud() -> void:
 func _check_completion() -> void:
 	if _mode == "free_roam":
 		return
-	var won := false
-	var done := false
-	var reason := ""
+	var won: bool = false
+	var done: bool = false
+	var reason: String = ""
 	if _mode == "street_race" and _distance >= GameData.STREET_RACE_DISTANCE:
 		done = true
 		won = (_get_race_position() == 1)
@@ -1001,8 +1001,8 @@ func _check_completion() -> void:
 			reason = "Challenge Ended (%d/%d)" % [_near_misses, GameData.TRAFFIC_CHALLENGE_TARGET]
 	elif _mode == "drift_challenge" and _challenge_timer <= 0.0:
 		done = true
-		var total_d := int(_drift_score + _current_drift)
-		won = total_d >= int(GameData.DRIFT_CHALLENGE_TARGET)
+		var total_d: int = int(_drift_score + _current_drift)
+		won = total_d >= GameData.DRIFT_CHALLENGE_TARGET
 		reason = "Drift Score: %d" % total_d
 	elif _mode == "endless_rush" and _health <= 0:
 		done = true
@@ -1011,9 +1011,9 @@ func _check_completion() -> void:
 	if done:
 		_finished = true
 		AudioManager.set_driving_audio(false, 0.0, false)
-		var final_drift := int(_drift_score + _current_drift)
-		var final_score := int(_score) + final_drift
-		var bonus := 250 if won else int(_distance / 80.0) * 5
+		var final_drift: int = int(_drift_score + _current_drift)
+		var final_score: int = int(_score) + final_drift
+		var bonus: int = 250 if won else int(_distance / 80.0) * 5
 		SaveManager.record_run(final_score, _coins_run + bonus, int(_distance), final_drift, _near_misses, _vehicles_entered, _mode == "street_race" and won)
 		if won:
 			AudioManager.play_victory()
