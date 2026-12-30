@@ -67,19 +67,18 @@ Supports **`.ogg`**, **`.mp3`**, or **`.wav`** (keep the base filename exact —
 
 ---
 
+### Custom UI Sprites & Icons → `godot_project/assets/ui/`
+Drop transparent **`.png`** (or `.webp`/`.svg`) icons, buttons, logos, and panel frames here (see `godot_project/assets/ui/README_DROP_UI_HERE.md` for suggested filenames like `logo.png`, `btn_play.png`, `icon_coin.png`, `btn_style.png`). Unlike `models/` and `audio/`, tell me once you upload UI images and I'll wire them directly into the menus and HUD.
+
+---
+
 ## 3. How to Upload on GitHub (No Download Needed!)
 
-You do **not** need to download the entire project to add assets:
+All three folders (`models/`, `audio/`, and `ui/`) already exist inside `godot_project/assets/`:
 
 1. Open your repository on **github.com** in your browser (phone or PC).
-2. To upload **3D models**:
-   - Navigate into `godot_project` → `assets` → `models`.
-   - Click **Add file** → **Upload files**.
-   - Drag/select your renamed `.glb` files (e.g., `sheru_bhai.glb`, `sheru_gtr.glb`, `bus_city.glb`).
-   - Scroll down and click **Commit changes**.
-3. To upload **music & SFX**:
-   - Navigate into `godot_project` → `assets`.
-   - If the `audio` folder does not exist yet: click **Add file** → **Create new file**, type `audio/README.txt`, type `audio folder` inside, and click **Commit changes**.
-   - Open `godot_project/assets/audio/`, click **Add file** → **Upload files**, select your renamed `.mp3`/`.ogg`/`.wav` files, and click **Commit changes**.
-4. Wait ~2–4 minutes for **Actions → Build Android APK** to turn green automatically.
-5. Open the completed run, download **`sheru-bhai-rush.apk`**, install it, and your real 3D models & hype music load automatically!
+2. Navigate into `godot_project` → `assets` → choose **`models`**, **`audio`**, or **`ui`**.
+3. Click **Add file** → **Upload files**.
+4. Drag/select your renamed files and click **Commit changes**.
+5. Wait ~2–4 minutes for **Actions → Build Android APK** to turn green automatically.
+6. Open the completed run, download **`sheru-bhai-rush.apk`**, install it, and your real 3D models & hype music load automatically!

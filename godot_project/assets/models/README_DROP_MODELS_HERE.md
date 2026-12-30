@@ -8,6 +8,9 @@ Required / Optional filenames:
 - `bombay_roadster.glb`   -> Open-top convertible roadster
 - `royal_superbike.glb`   -> Superbike motorcycle
 - `maharaja_v12.glb`      -> Flagship golden hypercar
+- `bus_city.glb`          -> Mumbai BEST / Express city bus obstacle
+- `traffic_taxi.glb`      -> Kaali-Peeli taxi traffic car
+- `traffic_car.glb`       -> Regular street traffic car
 
 Best free sources for commercial-ready low-poly / mobile-optimized `.glb` models:
 1. Sketchfab (filter: Downloadable + glTF + low poly)
