@@ -1,0 +1,85 @@
+name: Build Android APK & Play Store AAB
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*.*.*' ]
+  workflow_dispatch: # Lets you click "Run workflow" manually inside GitHub Actions!
+
+jobs:
+  export-android:
+    name: Export Sheru Bhai Android Builds
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Prepare Android Build Directories
+        run: |
+          mkdir -p godot_project/build/android
+          ls -la godot_project/
+
+      - name: Restore Optional Release Keystore (if configured in GitHub Secrets)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > godot_project/release.keystore
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore restored."
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secret found — exporting debug-signed APK for instant phone testing."
+          fi
+
+      - name: Import Godot Project Assets (Headless)
+        working-directory: godot_project
+        run: |
+          godot --headless --import --quit
+
+      - name: Export Installable Android APK (Debug / Testing)
+        working-directory: godot_project
+        run: |
+          godot --headless --verbose --export-debug "Android APK" build/android/sheru-bhai-rush.apk
+
+      - name: Install Android Build Template (for AAB Gradle Export)
+        if: steps.keystore.outputs.has_keystore == 'true'
+        working-directory: godot_project
+        run: |
+          if [ ! -d "android/build" ]; then
+            TEMPLATE_ZIP="/root/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+            if [ -f "$TEMPLATE_ZIP" ]; then
+              mkdir -p android/build
+              unzip -q "$TEMPLATE_ZIP" -d android/build
+              echo "4.3.stable" > android/.build_version
+              echo "Android Gradle build template unpacked."
+            else
+              echo "Warning: android_source.zip not found at $TEMPLATE_ZIP"
+              exit 1
+            fi
+          fi
+
+      - name: Export Play Store AAB (when Release Keystore Secret is configured)
+        if: steps.keystore.outputs.has_keystore == 'true'
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/godot_project/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        working-directory: godot_project
+        run: |
+          godot --headless --verbose --export-release "Android AAB" build/android/sheru-bhai-rush.aab
+
+      - name: Upload Downloadable Android APK & AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheru-bhai-android-builds
+          path: |
+            godot_project/build/android/*.apk
+            godot_project/build/android/*.aab
+          if-no-files-found: error

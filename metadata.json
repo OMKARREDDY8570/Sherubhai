@@ -1,0 +1,6 @@
+{
+  "name": "Sheru Bhai: The Billionaire Rush",
+  "description": "3D hybrid endless runner and luxury driving game starring Sheru Bhai, the billionaire white lion, across iconic Indian cities, highways, and beaches.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
