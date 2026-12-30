@@ -100,6 +100,54 @@ static func try_load_traffic_glb(is_taxi: bool) -> Node3D:
 	return car_node
 
 
+static func tint_glb_body(root: Node3D, paint_color: Color) -> void:
+	if not root:
+		return
+	var skip_words: Array[String] = [
+		"wheel", "tire", "tyre", "rim", "glass", "window", "windshield",
+		"light", "lamp", "brake", "exhaust", "seat", "interior", "mirror",
+		"grille", "grill", "handle", "plate", "spoke", "disc", "caliper", "dash", "screen",
+	]
+	_tint_glb_recursive(root, paint_color, skip_words)
+
+
+static func _tint_glb_recursive(node: Node, paint_color: Color, skip_words: Array[String]) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		var lname: String = mi.name.to_lower()
+		var skip_node: bool = false
+		for w in skip_words:
+			if lname.contains(w):
+				skip_node = true
+				break
+		if not skip_node and mi.mesh:
+			var sc: int = mi.mesh.get_surface_count()
+			for si in range(sc):
+				var base_mat: Material = mi.get_active_material(si)
+				if base_mat is StandardMaterial3D:
+					var sm: StandardMaterial3D = base_mat as StandardMaterial3D
+					var mname: String = sm.resource_name.to_lower()
+					var skip_mat: bool = false
+					for w in skip_words:
+						if mname.contains(w):
+							skip_mat = true
+							break
+					var col: Color = sm.albedo_color
+					var max_c: float = maxf(col.r, maxf(col.g, col.b))
+					# Skip transparent glass, glowing lights, and dark rubber/black trim
+					if not skip_mat and col.a > 0.90 and not sm.emission_enabled and max_c > 0.24:
+						var dup: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dup.albedo_color = paint_color
+						dup.metallic = maxf(dup.metallic, 0.58)
+						dup.roughness = minf(dup.roughness, 0.26)
+						dup.clearcoat_enabled = true
+						dup.clearcoat = 0.85
+						mi.set_surface_override_material(si, dup)
+	for child in node.get_children():
+		_tint_glb_recursive(child, paint_color, skip_words)
+
+
+
 static func build_sheru_bhai() -> Dictionary:
 	# Returns {root, arm_l, arm_r, leg_l, leg_r, tail, anim_player, is_custom}
 	var custom: Node3D = try_load_glb("res://assets/models/sheru_bhai.glb")

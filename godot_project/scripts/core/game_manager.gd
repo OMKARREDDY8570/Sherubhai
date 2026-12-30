@@ -366,13 +366,17 @@ func _setup_actors() -> void:
 	_play_runner_anim("run", 1.0)
 
 	var vid: String = str(SaveManager.data["selected_vehicle"])
+	var vspec: Dictionary = GameData.get_vehicle_spec(vid)
+	var default_paint: String = str(vspec.get("paint", "#f5f2ea"))
+	var paint_hex: String = str(SaveManager.data["vehicle_paints"].get(vid, default_paint))
 	var custom_car: Node3D = ActorFactory.try_load_glb("res://assets/models/%s.glb" % vid)
 	if custom_car:
+		if paint_hex.to_lower() != default_paint.to_lower():
+			ActorFactory.tint_glb_body(custom_car, Color(paint_hex))
 		_vehicle_node = custom_car
 		_vehicle_anim = ActorFactory.setup_vehicle_drive_anim(custom_car, true)
 		_vehicle_is_custom = true
 	else:
-		var paint_hex: String = str(SaveManager.data["vehicle_paints"].get(vid, "#f5f2ea"))
 		var built: Dictionary = ActorFactory.build_stylized_car(Color(paint_hex), Color(paint_hex), true, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
 		_vehicle_node = built["root"] as Node3D
 		_vehicle_wheels = built["wheels"]
