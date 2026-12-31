@@ -217,9 +217,9 @@ func setup(include_edit_button: bool) -> void:
 	reset_btn.custom_minimum_size = Vector2(150, 46)
 	UiTheme.style_glass_button(reset_btn, UiTheme.COLOR_ORANGE, 14, 13)
 	reset_btn.pressed.connect(func():
-		SaveManager.data["settings"]["control_scale"] = 1.18
-		SaveManager.data["settings"]["control_opacity"] = 0.90
-		SaveManager.data["settings"]["control_lift"] = 24.0
+		SaveManager.data["settings"]["control_scale"] = 1.34
+		SaveManager.data["settings"]["control_opacity"] = 0.94
+		SaveManager.data["settings"]["control_lift"] = 34.0
 		SaveManager.data["settings"]["swap_controls"] = false
 		SaveManager.data["settings"]["steering_sensitivity"] = 1.0
 		SaveManager.data["settings"]["btn_offsets"] = {}
@@ -262,15 +262,15 @@ func _add_slider_row(parent: VBoxContainer, title_txt: String, min_v: float, max
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.06, 0.10, 0.20, 0.95)
-	track.border_color = UiTheme.COLOR_OUTLINE
-	track.set_border_width_all(2)
-	track.set_corner_radius_all(8)
-	track.content_margin_top = 6.0
-	track.content_margin_bottom = 6.0
+	track.bg_color = Color(1.0, 1.0, 1.0, 0.14)
+	track.border_color = Color(1.0, 1.0, 1.0, 0.20)
+	track.set_border_width_all(1)
+	track.set_corner_radius_all(6)
+	track.content_margin_top = 5.0
+	track.content_margin_bottom = 5.0
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = fill_col
-	fill.set_corner_radius_all(8)
+	fill.set_corner_radius_all(6)
 	slider.add_theme_stylebox_override("slider", track)
 	slider.add_theme_stylebox_override("grabber_area", fill)
 	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
@@ -283,9 +283,9 @@ func refresh_values() -> void:
 	var mv: float = float(s.get("music_volume", 0.65))
 	var sv: float = float(s.get("sfx_volume", 0.85))
 	var sens: float = float(s.get("steering_sensitivity", 1.0))
-	var sc: float = float(s.get("control_scale", 1.18))
-	var lift: float = float(s.get("control_lift", 24.0))
-	var op: float = float(s.get("control_opacity", 0.90))
+	var sc: float = float(s.get("control_scale", 1.34))
+	var lift: float = float(s.get("control_lift", 34.0))
+	var op: float = float(s.get("control_opacity", 0.94))
 
 	_music_slider.set_value_no_signal(mv)
 	_music_lbl.text = "BGM  %d%%" % int(roundf(mv * 100.0))

@@ -32,11 +32,14 @@ var _play_btn: Button
 var _drawer_panel: PanelContainer
 var _drawer_list: VBoxContainer
 var _drawer_kind: String = ""
-var _style_tab: String = "suits"
 var _daily_btn: GameIconButton
 var _sound_btn: GameIconButton
 var _settings_panel: SettingsPanel
 var _hero_pop: float = 0.0
+var _home_next_btn: Button
+var _home_next_bar: ProgressBar
+var _home_next_lbl: Label
+var _home_next_idx: int = -1
 
 # Full-Screen 3D Car Showroom elements
 var _showroom_open: bool = false
@@ -46,8 +49,12 @@ var _sr_coins_lbl: Label
 var _sr_counter_lbl: Label
 var _sr_name_lbl: Label
 var _sr_cat_lbl: Label
+var _sr_speed_lbl: Label
 var _sr_lock_badge: PanelContainer
 var _sr_lock_lbl: Label
+var _sr_unlock_bar: ProgressBar
+var _sr_unlock_bar_lbl: Label
+var _sr_unlock_wrap: VBoxContainer
 var _sr_stat_bars: Array[ProgressBar] = []
 var _sr_stat_vals: Array[Label] = []
 var _sr_paint_row: HBoxContainer
@@ -55,6 +62,28 @@ var _sr_upgrade_row: HBoxContainer
 var _sr_dots_row: HBoxContainer
 var _sr_action_btn: Button
 var _sr_hint_lbl: Label
+
+# Full-Screen 3D Character Dress Studio (STYLE) elements
+var _style_open: bool = false
+var _style_tab: String = "suits"
+var _style_idx: int = 0
+var _lion_spin_deg: float = 162.0
+var _style_hud: Control
+var _st_coins_lbl: Label
+var _st_cat_lbl: Label
+var _st_counter_lbl: Label
+var _st_name_lbl: Label
+var _st_lock_badge: PanelContainer
+var _st_lock_lbl: Label
+var _st_unlock_wrap: VBoxContainer
+var _st_unlock_bar: ProgressBar
+var _st_unlock_bar_lbl: Label
+var _st_tabs_row: HBoxContainer
+var _st_swatch_row: HBoxContainer
+var _st_dots_row: HBoxContainer
+var _st_action_btn: Button
+var _st_hint_lbl: Label
+var _st_preview_swatch: Color = Color.WHITE
 
 # Shared fallback car materials
 var _mat_glass: StandardMaterial3D
@@ -72,6 +101,7 @@ func _ready() -> void:
 	_setup_live_3d_stage()
 	_setup_arcade_hud()
 	_setup_showroom_hud()
+	_setup_style_hud()
 	_refresh_labels()
 	AudioManager.set_bgm_mode("menu")
 
@@ -205,10 +235,42 @@ func _spawn_hero_lion(parent: Node) -> void:
 	_hero_data = ActorFactory.build_sheru_bhai()
 	var hero_root: Node3D = _hero_data["root"] as Node3D
 	hero_root.position = Vector3(-1.35, 0.0, -3.2)
-	hero_root.rotation_degrees = Vector3(0.0, 162.0, 0.0)
+	hero_root.rotation_degrees = Vector3(0.0, _lion_spin_deg if _style_open else 162.0, 0.0)
 	hero_root.visible = not _showroom_open
 	parent.add_child(hero_root)
 	if bool(_hero_data.get("is_custom", false)):
+		var ap: AnimationPlayer = _hero_data.get("anim_player", null) as AnimationPlayer
+		if ap:
+			var idle_n: String = ActorFactory.find_anim_name(ap, "idle")
+			if idle_n != "":
+				ap.play(idle_n)
+	_hero_pop = 1.0
+
+
+func _spawn_hero_lion_preview(suit_hex: String, shade_hex: String, shoe_hex: String, suit_id: String, shade_id: String, shoe_id: String) -> void:
+	if _hero_data.has("root"):
+		var old_root: Node3D = _hero_data["root"] as Node3D
+		if old_root:
+			old_root.queue_free()
+	var prev_suit: String = str(SaveManager.data.get("selected_suit", "suit_white"))
+	var prev_shade: String = str(SaveManager.data.get("selected_shades", "shade_aviator"))
+	var prev_shoe: String = str(SaveManager.data.get("selected_sneakers", "shoe_gold"))
+	# Temporarily swap in memory only (no persist!) so ActorFactory builds the exact preview look
+	SaveManager.data["selected_suit"] = suit_id
+	SaveManager.data["selected_shades"] = shade_id
+	SaveManager.data["selected_sneakers"] = shoe_id
+	_hero_data = ActorFactory.build_sheru_bhai()
+	SaveManager.data["selected_suit"] = prev_suit
+	SaveManager.data["selected_shades"] = prev_shade
+	SaveManager.data["selected_sneakers"] = prev_shoe
+
+	var hero_root: Node3D = _hero_data["root"] as Node3D
+	hero_root.position = Vector3(-1.35, 0.17 if _style_open else 0.0, -3.2)
+	hero_root.rotation_degrees = Vector3(0.0, _lion_spin_deg if _style_open else 162.0, 0.0)
+	hero_root.visible = not _showroom_open
+	_stage.add_child(hero_root)
+	if bool(_hero_data.get("is_custom", false)):
+		ActorFactory.tint_lion_style(hero_root, Color(suit_hex), Color(shade_hex), Color(shoe_hex))
 		var ap: AnimationPlayer = _hero_data.get("anim_player", null) as AnimationPlayer
 		if ap:
 			var idle_n: String = ActorFactory.find_anim_name(ap, "idle")
@@ -338,23 +400,23 @@ func _setup_arcade_hud() -> void:
 	tabs.add_theme_constant_override("separation", 10)
 	_home_hud.add_child(tabs)
 
-	var style_btn: GameIconButton = UiTheme.make_icon_button("style", Vector2(72, 72), UiTheme.COLOR_PURPLE, "STYLE", Color(0.18, 0.10, 0.34, 0.80), false)
-	style_btn.pressed.connect(func(): _toggle_drawer("style"))
+	var style_btn: GameIconButton = UiTheme.make_icon_button("style", Vector2(74, 74), UiTheme.COLOR_PURPLE, "STYLE", Color(0.18, 0.10, 0.34, 0.84), false)
+	style_btn.pressed.connect(_open_style_studio)
 	tabs.add_child(style_btn)
 
-	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(72, 72), UiTheme.COLOR_GOLD, "GARAGE", Color(0.14, 0.18, 0.30, 0.80), false)
+	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(74, 74), UiTheme.COLOR_GOLD, "GARAGE", Color(0.14, 0.18, 0.30, 0.84), false)
 	garage_btn.pressed.connect(_open_showroom)
 	tabs.add_child(garage_btn)
 
-	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(72, 72), UiTheme.COLOR_CYAN, "WORLDS", Color(0.06, 0.18, 0.30, 0.80), false)
+	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(74, 74), UiTheme.COLOR_CYAN, "WORLDS", Color(0.06, 0.18, 0.30, 0.84), false)
 	world_btn.pressed.connect(func(): _toggle_drawer("worlds"))
 	tabs.add_child(world_btn)
 
-	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(72, 72), UiTheme.COLOR_ORANGE, "MODES", Color(0.24, 0.12, 0.22, 0.80), false)
+	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(74, 74), UiTheme.COLOR_ORANGE, "MODES", Color(0.24, 0.12, 0.22, 0.84), false)
 	mode_btn.pressed.connect(func(): _toggle_drawer("modes"))
 	tabs.add_child(mode_btn)
 
-	_daily_btn = UiTheme.make_icon_button("gift", Vector2(72, 72), UiTheme.COLOR_PLAY_GREEN_LIGHT, "DAILY", Color(0.06, 0.24, 0.18, 0.80), false)
+	_daily_btn = UiTheme.make_icon_button("gift", Vector2(74, 74), UiTheme.COLOR_PLAY_GREEN_LIGHT, "DAILY", Color(0.06, 0.24, 0.18, 0.84), false)
 	_daily_btn.pressed.connect(func():
 		var won_c: int = SaveManager.claim_daily()
 		if won_c > 0:
@@ -363,13 +425,43 @@ func _setup_arcade_hud() -> void:
 	)
 	tabs.add_child(_daily_btn)
 
-	# BOTTOM-RIGHT: Sleek Luminous Emerald PLAY CTA
+	# TOP-RIGHT UNDER COUNTERS: Next Car Unlock Progress Goal (tap to preview car!)
+	var next_card := PanelContainer.new()
+	next_card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	next_card.position = Vector2(-286, 72)
+	next_card.custom_minimum_size = Vector2(264, 52)
+	UiTheme.style_hud_panel(next_card, UiTheme.COLOR_GOLD, 14, 12, 6)
+	_home_hud.add_child(next_card)
+	var next_v := VBoxContainer.new()
+	next_v.add_theme_constant_override("separation", 4)
+	next_card.add_child(next_v)
+	_home_next_lbl = Label.new()
+	_home_next_lbl.add_theme_font_size_override("font_size", 11)
+	_home_next_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	next_v.add_child(_home_next_lbl)
+	_home_next_bar = ProgressBar.new()
+	_home_next_bar.max_value = 100.0
+	UiTheme.style_progress_bar(_home_next_bar, UiTheme.COLOR_GOLD, 6.0)
+	next_v.add_child(_home_next_bar)
+	_home_next_btn = Button.new()
+	_home_next_btn.flat = true
+	_home_next_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_home_next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_home_next_btn.pressed.connect(func():
+		if _home_next_idx >= 0:
+			_open_showroom_at(_home_next_idx)
+		else:
+			_open_showroom()
+	)
+	next_card.add_child(_home_next_btn)
+
+	# BOTTOM-RIGHT: Modern Angled Emerald Racing PLAY CTA
 	_play_btn = Button.new()
 	_play_btn.text = "PLAY"
-	_play_btn.custom_minimum_size = Vector2(216, 74)
+	_play_btn.custom_minimum_size = Vector2(226, 78)
 	_play_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_play_btn.position = Vector2(-240, -98)
-	UiTheme.style_play_button(_play_btn, 28)
+	_play_btn.position = Vector2(-248, -100)
+	UiTheme.style_play_button(_play_btn, 30)
 	_play_btn.pressed.connect(_on_play_pressed)
 	_home_hud.add_child(_play_btn)
 
@@ -460,6 +552,14 @@ func _setup_showroom_hud() -> void:
 	_sr_cat_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
 	cat_badge.add_child(_sr_cat_lbl)
 
+	var spd_badge := PanelContainer.new()
+	UiTheme.style_pill_badge(spd_badge, UiTheme.COLOR_GOLD, 12, 3)
+	top_meta.add_child(spd_badge)
+	_sr_speed_lbl = Label.new()
+	_sr_speed_lbl.add_theme_font_size_override("font_size", 12)
+	_sr_speed_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	spd_badge.add_child(_sr_speed_lbl)
+
 	_sr_counter_lbl = Label.new()
 	_sr_counter_lbl.add_theme_font_size_override("font_size", 13)
 	_sr_counter_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
@@ -473,7 +573,7 @@ func _setup_showroom_hud() -> void:
 	_sr_name_constant_shadow(_sr_name_lbl, 3)
 	header.add_child(_sr_name_lbl)
 
-	# Sleek Floating Lock Indicator Badge (shown ONLY when previewing a locked car!)
+	# Sleek Floating Lock Indicator Badge + Unlock Progress Bar (shown ONLY when previewing a locked car!)
 	var lock_wrap := HBoxContainer.new()
 	lock_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	header.add_child(lock_wrap)
@@ -499,6 +599,22 @@ func _setup_showroom_hud() -> void:
 	_sr_lock_lbl.add_theme_font_size_override("font_size", 13)
 	_sr_lock_lbl.add_theme_color_override("font_color", Color("#ffe4e6"))
 	lock_row.add_child(_sr_lock_lbl)
+
+	_sr_unlock_wrap = VBoxContainer.new()
+	_sr_unlock_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	_sr_unlock_wrap.add_theme_constant_override("separation", 2)
+	_sr_unlock_wrap.custom_minimum_size = Vector2(240, 20)
+	_sr_unlock_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	header.add_child(_sr_unlock_wrap)
+	_sr_unlock_bar = ProgressBar.new()
+	_sr_unlock_bar.max_value = 100.0
+	UiTheme.style_progress_bar(_sr_unlock_bar, UiTheme.COLOR_GOLD, 8.0)
+	_sr_unlock_wrap.add_child(_sr_unlock_bar)
+	_sr_unlock_bar_lbl = Label.new()
+	_sr_unlock_bar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sr_unlock_bar_lbl.add_theme_font_size_override("font_size", 11)
+	_sr_unlock_bar_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	_sr_unlock_wrap.add_child(_sr_unlock_bar_lbl)
 
 	# LEFT / RIGHT Circular Carousel Chevrons (preview ALL unlocked & locked cars!)
 	var prev_btn: GameIconButton = UiTheme.make_icon_button("left", Vector2(60, 60), UiTheme.COLOR_TEXT, "", Color(0.06, 0.12, 0.22, 0.72), true)
@@ -621,22 +737,31 @@ func _sr_name_constant_shadow(lbl: Label, off_y: int) -> void:
 
 
 func _open_showroom() -> void:
+	var sel_id: String = str(SaveManager.data["selected_vehicle"])
+	var idx: int = 0
+	for i in range(GameData.VEHICLES.size()):
+		if str(GameData.VEHICLES[i]["id"]) == sel_id:
+			idx = i
+			break
+	_open_showroom_at(idx)
+
+
+func _open_showroom_at(idx: int) -> void:
 	_drawer_panel.visible = false
 	_settings_panel.visible = false
+	if _style_open:
+		_close_style_studio()
 	_showroom_open = true
 	_home_hud.visible = false
 	_showroom_hud.visible = true
+	_turntable.position = Vector3(1.65, 0.02, -5.1)
+	_turntable.scale = Vector3.ONE
 	_turntable.visible = true
 	if _hero_data.has("root"):
 		var hr: Node3D = _hero_data["root"] as Node3D
 		if hr:
 			hr.visible = false
-	var sel_id: String = str(SaveManager.data["selected_vehicle"])
-	_preview_idx = 0
-	for i in range(GameData.VEHICLES.size()):
-		if str(GameData.VEHICLES[i]["id"]) == sel_id:
-			_preview_idx = i
-			break
+	_preview_idx = clampi(idx, 0, GameData.VEHICLES.size() - 1)
 	_car_spin_deg = -32.0
 	_refresh_showroom()
 
@@ -652,6 +777,440 @@ func _close_showroom() -> void:
 			hr.visible = true
 	# Restore equipped (unlocked) hero vehicle on Home Screen!
 	_spawn_car_by_id(str(SaveManager.data["selected_vehicle"]))
+	_refresh_labels()
+
+
+func _setup_style_hud() -> void:
+	_style_hud = Control.new()
+	_style_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_style_hud.visible = false
+	_style_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_style_hud)
+
+	# TOP-LEFT: Back Button
+	var back_btn := Button.new()
+	back_btn.text = "BACK"
+	back_btn.position = Vector2(22, 18)
+	back_btn.custom_minimum_size = Vector2(108, 46)
+	UiTheme.style_glass_button(back_btn, UiTheme.COLOR_TEXT_MUTED, 18, 14, 20, 8)
+	back_btn.pressed.connect(_close_style_studio)
+	_style_hud.add_child(back_btn)
+
+	# TOP-RIGHT: Live Coins Pill
+	var st_coin_p := PanelContainer.new()
+	st_coin_p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	st_coin_p.position = Vector2(-176, 18)
+	UiTheme.style_hud_panel(st_coin_p, UiTheme.COLOR_GOLD, 18, 20, 9)
+	_style_hud.add_child(st_coin_p)
+	_st_coins_lbl = Label.new()
+	_st_coins_lbl.add_theme_font_size_override("font_size", 18)
+	_st_coins_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	st_coin_p.add_child(_st_coins_lbl)
+
+	# TOP-CENTER: Outfit Name, Category Badge, Counter & Lock Badge + Progress Bar
+	var header := VBoxContainer.new()
+	header.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	header.position = Vector2(-260, 12)
+	header.custom_minimum_size = Vector2(520, 120)
+	header.alignment = BoxContainer.ALIGNMENT_CENTER
+	header.add_theme_constant_override("separation", 4)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_hud.add_child(header)
+
+	var top_meta := HBoxContainer.new()
+	top_meta.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_meta.add_theme_constant_override("separation", 10)
+	header.add_child(top_meta)
+
+	var cat_badge := PanelContainer.new()
+	UiTheme.style_pill_badge(cat_badge, UiTheme.COLOR_PURPLE, 12, 3)
+	top_meta.add_child(cat_badge)
+	_st_cat_lbl = Label.new()
+	_st_cat_lbl.add_theme_font_size_override("font_size", 12)
+	_st_cat_lbl.add_theme_color_override("font_color", UiTheme.COLOR_PURPLE)
+	cat_badge.add_child(_st_cat_lbl)
+
+	_st_counter_lbl = Label.new()
+	_st_counter_lbl.add_theme_font_size_override("font_size", 13)
+	_st_counter_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
+	top_meta.add_child(_st_counter_lbl)
+
+	_st_name_lbl = Label.new()
+	_st_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_st_name_lbl.add_theme_font_size_override("font_size", 32)
+	_st_name_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	_st_name_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.6))
+	_sr_name_constant_shadow(_st_name_lbl, 3)
+	header.add_child(_st_name_lbl)
+
+	var lock_wrap := HBoxContainer.new()
+	lock_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	header.add_child(lock_wrap)
+	_st_lock_badge = PanelContainer.new()
+	UiTheme.style_pill_badge(_st_lock_badge, UiTheme.COLOR_RED, 14, 5)
+	lock_wrap.add_child(_st_lock_badge)
+	var lock_row := HBoxContainer.new()
+	lock_row.add_theme_constant_override("separation", 6)
+	lock_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_st_lock_badge.add_child(lock_row)
+	var lock_ico := GameIconButton.new()
+	lock_ico.icon_kind = "lock"
+	lock_ico.accent_color = Color("#fda4af")
+	lock_ico.custom_minimum_size = Vector2(20, 20)
+	lock_ico.size = Vector2(20, 20)
+	lock_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_ico.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	lock_ico.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	lock_ico.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	lock_ico.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
+	lock_row.add_child(lock_ico)
+	_st_lock_lbl = Label.new()
+	_st_lock_lbl.add_theme_font_size_override("font_size", 13)
+	_st_lock_lbl.add_theme_color_override("font_color", Color("#ffe4e6"))
+	lock_row.add_child(_st_lock_lbl)
+
+	_st_unlock_wrap = VBoxContainer.new()
+	_st_unlock_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	_st_unlock_wrap.add_theme_constant_override("separation", 2)
+	_st_unlock_wrap.custom_minimum_size = Vector2(240, 20)
+	_st_unlock_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	header.add_child(_st_unlock_wrap)
+	_st_unlock_bar = ProgressBar.new()
+	_st_unlock_bar.max_value = 100.0
+	UiTheme.style_progress_bar(_st_unlock_bar, UiTheme.COLOR_GOLD, 8.0)
+	_st_unlock_wrap.add_child(_st_unlock_bar)
+	_st_unlock_bar_lbl = Label.new()
+	_st_unlock_bar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_st_unlock_bar_lbl.add_theme_font_size_override("font_size", 11)
+	_st_unlock_bar_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	_st_unlock_wrap.add_child(_st_unlock_bar_lbl)
+
+	# LEFT / RIGHT Circular Carousel Chevrons
+	var prev_btn: GameIconButton = UiTheme.make_icon_button("left", Vector2(62, 62), UiTheme.COLOR_TEXT, "", Color(0.06, 0.12, 0.22, 0.78), true)
+	prev_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	prev_btn.position = Vector2(22, -48)
+	prev_btn.pressed.connect(func(): _shift_style_preview(-1))
+	_style_hud.add_child(prev_btn)
+
+	var next_btn: GameIconButton = UiTheme.make_icon_button("right", Vector2(62, 62), UiTheme.COLOR_TEXT, "", Color(0.06, 0.12, 0.22, 0.78), true)
+	next_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	next_btn.position = Vector2(-84, -48)
+	next_btn.pressed.connect(func(): _shift_style_preview(1))
+	_style_hud.add_child(next_btn)
+
+	# BOTTOM FULL-WIDTH STYLE STUDIO DOCK
+	var dock := PanelContainer.new()
+	dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	dock.offset_left = 18.0
+	dock.offset_right = -18.0
+	dock.offset_top = -156.0
+	dock.offset_bottom = -14.0
+	UiTheme.style_modal_panel(dock)
+	_style_hud.add_child(dock)
+
+	var dock_v := VBoxContainer.new()
+	dock_v.add_theme_constant_override("separation", 10)
+	dock.add_child(dock_v)
+
+	_st_dots_row = HBoxContainer.new()
+	_st_dots_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_st_dots_row.add_theme_constant_override("separation", 8)
+	dock_v.add_child(_st_dots_row)
+
+	var dock_h := HBoxContainer.new()
+	dock_h.add_theme_constant_override("separation", 22)
+	dock_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dock_v.add_child(dock_h)
+
+	# Col 1: Category Tabs (SUITS / SHADES / SHOES)
+	_st_tabs_row = HBoxContainer.new()
+	_st_tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_st_tabs_row.add_theme_constant_override("separation", 8)
+	_st_tabs_row.custom_minimum_size = Vector2(280, 0)
+	dock_h.add_child(_st_tabs_row)
+
+	# Col 2: Quick Swatch Picker + Drag hint
+	var sw_col := VBoxContainer.new()
+	sw_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sw_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	sw_col.add_theme_constant_override("separation", 8)
+	dock_h.add_child(sw_col)
+
+	var sw_hint := Label.new()
+	sw_hint.text = "LIVE PREVIEW  ·  DRAG SHERU TO SPIN 360°"
+	sw_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sw_hint.add_theme_font_size_override("font_size", 11)
+	sw_hint.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
+	sw_col.add_child(sw_hint)
+
+	_st_swatch_row = HBoxContainer.new()
+	_st_swatch_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_st_swatch_row.add_theme_constant_override("separation", 12)
+	sw_col.add_child(_st_swatch_row)
+
+	# Col 3: Primary Action CTA
+	var cta_col := VBoxContainer.new()
+	cta_col.custom_minimum_size = Vector2(210, 0)
+	cta_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	cta_col.add_theme_constant_override("separation", 5)
+	dock_h.add_child(cta_col)
+
+	_st_action_btn = Button.new()
+	_st_action_btn.custom_minimum_size = Vector2(204, 56)
+	_st_action_btn.pressed.connect(_on_style_action)
+	cta_col.add_child(_st_action_btn)
+
+	_st_hint_lbl = Label.new()
+	_st_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_st_hint_lbl.add_theme_font_size_override("font_size", 11)
+	_st_hint_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
+	cta_col.add_child(_st_hint_lbl)
+
+
+func _style_catalog(tab: String) -> Array[Dictionary]:
+	if tab == "shades":
+		return GameData.SHADES
+	elif tab == "sneakers":
+		return GameData.SNEAKERS
+	return GameData.SUITS
+
+
+func _style_catalog_info(tab: String) -> Dictionary:
+	if tab == "shades":
+		return {"sel_key": "selected_shades", "unl_key": "unlocked_shades", "fallback": "shade_aviator", "label": "SHADES"}
+	elif tab == "sneakers":
+		return {"sel_key": "selected_sneakers", "unl_key": "unlocked_sneakers", "fallback": "shoe_gold", "label": "SNEAKERS"}
+	return {"sel_key": "selected_suit", "unl_key": "unlocked_suits", "fallback": "suit_white", "label": "SUITS"}
+
+
+func _open_style_studio() -> void:
+	_drawer_panel.visible = false
+	_settings_panel.visible = false
+	if _showroom_open:
+		_close_showroom()
+	_style_open = true
+	_home_hud.visible = false
+	_style_hud.visible = true
+	if _hero_car:
+		_hero_car.visible = false
+	_turntable.position = Vector3(-1.35, 0.02, -3.2)
+	_turntable.scale = Vector3(0.62, 1.0, 0.62)
+	_turntable.visible = true
+	_lion_spin_deg = 180.0
+	_select_style_tab(_style_tab)
+
+
+func _close_style_studio() -> void:
+	_style_open = false
+	_style_hud.visible = false
+	_home_hud.visible = true
+	_turntable.visible = false
+	_turntable.scale = Vector3.ONE
+	if _hero_car:
+		_hero_car.visible = true
+	_spawn_hero_lion(_stage)
+	_refresh_labels()
+
+
+func _select_style_tab(tab: String) -> void:
+	_style_tab = tab
+	var info: Dictionary = _style_catalog_info(tab)
+	var catalog: Array[Dictionary] = _style_catalog(tab)
+	var sel_id: String = str(SaveManager.data.get(str(info["sel_key"]), str(info["fallback"])))
+	_style_idx = 0
+	for i in range(catalog.size()):
+		if str(catalog[i]["id"]) == sel_id:
+			_style_idx = i
+			break
+	_refresh_style_studio()
+
+
+func _shift_style_preview(delta_i: int) -> void:
+	var catalog: Array[Dictionary] = _style_catalog(_style_tab)
+	var n: int = catalog.size()
+	_style_idx = (_style_idx + delta_i + n) % n
+	_refresh_style_studio()
+
+
+func _refresh_style_studio() -> void:
+	var info: Dictionary = _style_catalog_info(_style_tab)
+	var catalog: Array[Dictionary] = _style_catalog(_style_tab)
+	var sel_key: String = str(info["sel_key"])
+	var unl_key: String = str(info["unl_key"])
+	var fallback_id: String = str(info["fallback"])
+	var item: Dictionary = catalog[_style_idx]
+	var iid: String = str(item["id"])
+	var unlocked_list: Array = SaveManager.data.get(unl_key, [fallback_id])
+	var owned: bool = unlocked_list.has(iid)
+	var equipped: bool = (str(SaveManager.data.get(sel_key, fallback_id)) == iid)
+	var price: int = int(item["price"])
+	var coins: int = int(SaveManager.data["coins"])
+	var item_hex: String = str(item["hex"])
+	_st_preview_swatch = Color(item_hex)
+
+	# Build live preview colors combining saved items with the previewed item!
+	var suit_id: String = str(SaveManager.data.get("selected_suit", "suit_white"))
+	var shade_id: String = str(SaveManager.data.get("selected_shades", "shade_aviator"))
+	var shoe_id: String = str(SaveManager.data.get("selected_sneakers", "shoe_gold"))
+	if _style_tab == "suits":
+		suit_id = iid
+	elif _style_tab == "shades":
+		shade_id = iid
+	else:
+		shoe_id = iid
+
+	var suit_hex: String = "#ffffff"
+	for s_it in GameData.SUITS:
+		if str(s_it["id"]) == suit_id:
+			suit_hex = str(s_it["hex"])
+			break
+	var shade_hex: String = "#0c1018"
+	for g_it in GameData.SHADES:
+		if str(g_it["id"]) == shade_id:
+			shade_hex = str(g_it["hex"])
+			break
+	var shoe_hex: String = "#f5c242"
+	for k_it in GameData.SNEAKERS:
+		if str(k_it["id"]) == shoe_id:
+			shoe_hex = str(k_it["hex"])
+			break
+	_spawn_hero_lion_preview(suit_hex, shade_hex, shoe_hex, suit_id, shade_id, shoe_id)
+
+	if _turntable_ring_mat:
+		var ring_col: Color = _st_preview_swatch if owned else UiTheme.COLOR_RED
+		_turntable_ring_mat.albedo_color = ring_col
+		_turntable_ring_mat.emission = ring_col
+
+	_st_coins_lbl.text = "%d" % coins
+	_st_cat_lbl.text = str(info["label"])
+	_st_counter_lbl.text = "%d / %d" % [_style_idx + 1, catalog.size()]
+	_st_name_lbl.text = str(item["name"]).to_upper()
+	_st_lock_badge.visible = not owned
+	_st_unlock_wrap.visible = not owned
+	if not owned:
+		_st_lock_lbl.text = "LOCKED  ·  %d COINS" % price
+		var pct: float = clampf((float(coins) / maxf(1.0, float(price))) * 100.0, 0.0, 100.0)
+		_st_unlock_bar.value = pct
+		_st_unlock_bar_lbl.text = "%d / %d COINS  (%d%%)" % [mini(coins, price), price, int(roundf(pct))]
+
+	# Dots
+	for ch in _st_dots_row.get_children():
+		ch.queue_free()
+	for i in range(catalog.size()):
+		var d_owned: bool = unlocked_list.has(str(catalog[i]["id"]))
+		var dot := Button.new()
+		dot.text = ""
+		dot.custom_minimum_size = Vector2(28 if i == _style_idx else 10, 8)
+		var dsb := StyleBoxFlat.new()
+		if i == _style_idx:
+			dsb.bg_color = UiTheme.COLOR_PURPLE if d_owned else UiTheme.COLOR_RED
+		else:
+			dsb.bg_color = Color(1.0, 1.0, 1.0, 0.34) if d_owned else Color(0.95, 0.38, 0.45, 0.34)
+		dsb.corner_detail = 1
+		dsb.set_corner_radius_all(3)
+		dot.add_theme_stylebox_override("normal", dsb)
+		dot.add_theme_stylebox_override("hover", dsb)
+		dot.add_theme_stylebox_override("pressed", dsb)
+		var target_i: int = i
+		dot.pressed.connect(func():
+			_style_idx = target_i
+			_refresh_style_studio()
+		)
+		_st_dots_row.add_child(dot)
+
+	# Category tabs
+	for ch in _st_tabs_row.get_children():
+		ch.queue_free()
+	for cat_pair in [["suits", "SUITS"], ["shades", "SHADES"], ["sneakers", "SHOES"]]:
+		var cid: String = str(cat_pair[0])
+		var clbl: String = str(cat_pair[1])
+		var cbtn := Button.new()
+		cbtn.text = clbl
+		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cbtn.custom_minimum_size = Vector2(84, 44)
+		if _style_tab == cid:
+			UiTheme.style_gold_cta(cbtn, 16, 13)
+		else:
+			UiTheme.style_glass_button(cbtn, UiTheme.COLOR_PURPLE, 14, 12, 10, 8)
+		cbtn.pressed.connect(func(): _select_style_tab(cid))
+		_st_tabs_row.add_child(cbtn)
+
+	# Quick swatch orbs
+	for ch in _st_swatch_row.get_children():
+		ch.queue_free()
+	for i in range(catalog.size()):
+		var sw_item: Dictionary = catalog[i]
+		var shex: String = str(sw_item["hex"])
+		var is_sel: bool = (i == _style_idx)
+		var sbtn := Button.new()
+		sbtn.custom_minimum_size = Vector2(40 if is_sel else 34, 40 if is_sel else 34)
+		sbtn.text = ""
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(shex)
+		sb.border_color = Color.WHITE if is_sel else Color(1.0, 1.0, 1.0, 0.30)
+		sb.set_border_width_all(3 if is_sel else 1)
+		sb.set_corner_radius_all(20)
+		sb.shadow_color = Color(Color(shex).r, Color(shex).g, Color(shex).b, 0.55 if is_sel else 0.16)
+		sb.shadow_size = 10 if is_sel else 3
+		sbtn.add_theme_stylebox_override("normal", sb)
+		sbtn.add_theme_stylebox_override("hover", sb)
+		sbtn.add_theme_stylebox_override("pressed", sb)
+		sbtn.add_theme_stylebox_override("focus", sb)
+		UiTheme.attach_juice(sbtn, 12)
+		var target_idx: int = i
+		sbtn.pressed.connect(func():
+			_style_idx = target_idx
+			_refresh_style_studio()
+		)
+		_st_swatch_row.add_child(sbtn)
+
+	# Action button
+	if equipped:
+		_st_action_btn.text = "EQUIPPED"
+		_st_action_btn.disabled = true
+		UiTheme.style_gold_cta(_st_action_btn, 20, 16)
+		_st_hint_lbl.text = "WEARING NOW"
+	elif owned:
+		_st_action_btn.text = "EQUIP"
+		_st_action_btn.disabled = false
+		UiTheme.style_play_button(_st_action_btn, 18)
+		_st_hint_lbl.text = "OWNED · TAP TO WEAR"
+	elif coins >= price:
+		_st_action_btn.text = "UNLOCK · %d" % price
+		_st_action_btn.disabled = false
+		UiTheme.style_gold_cta(_st_action_btn, 20, 16)
+		_st_hint_lbl.text = "READY TO UNLOCK"
+	else:
+		_st_action_btn.text = "LOCKED · %d" % price
+		_st_action_btn.disabled = true
+		UiTheme.style_locked_button(_st_action_btn, 20, 15)
+		_st_hint_lbl.text = "NEED %d MORE COINS" % (price - coins)
+
+
+func _on_style_action() -> void:
+	var info: Dictionary = _style_catalog_info(_style_tab)
+	var catalog: Array[Dictionary] = _style_catalog(_style_tab)
+	var sel_key: String = str(info["sel_key"])
+	var unl_key: String = str(info["unl_key"])
+	var fallback_id: String = str(info["fallback"])
+	var item: Dictionary = catalog[_style_idx]
+	var iid: String = str(item["id"])
+	var price: int = int(item["price"])
+	var cur_unlocked: Array = SaveManager.data.get(unl_key, [fallback_id])
+	if cur_unlocked.has(iid):
+		SaveManager.data[sel_key] = iid
+		SaveManager.persist()
+		AudioManager.play_powerup()
+	elif int(SaveManager.data["coins"]) >= price:
+		SaveManager.data["coins"] = int(SaveManager.data["coins"]) - price
+		cur_unlocked.append(iid)
+		SaveManager.data[unl_key] = cur_unlocked
+		SaveManager.data[sel_key] = iid
+		SaveManager.persist()
+		AudioManager.play_powerup()
+	else:
+		AudioManager.play_stumble()
+	_refresh_style_studio()
 	_refresh_labels()
 
 
@@ -692,9 +1251,15 @@ func _refresh_showroom() -> void:
 	_sr_counter_lbl.text = "%d / %d" % [_preview_idx + 1, GameData.VEHICLES.size()]
 	_sr_name_lbl.text = str(v["name"]).to_upper()
 	_sr_cat_lbl.text = str(v["category"]).to_upper()
+	var eng_lv_hdr: int = _get_vehicle_upgrade(vid, "engine")
+	_sr_speed_lbl.text = "%d KM/H" % int(int(v["top_speed_kmh"]) + (eng_lv_hdr - 1) * 10)
 	_sr_lock_badge.visible = not owned
+	_sr_unlock_wrap.visible = not owned
 	if not owned:
 		_sr_lock_lbl.text = "LOCKED  ·  %d COINS" % price
+		var pct_car: float = clampf((float(coins) / maxf(1.0, float(price))) * 100.0, 0.0, 100.0)
+		_sr_unlock_bar.value = pct_car
+		_sr_unlock_bar_lbl.text = "%d / %d COINS  (%d%%)" % [mini(coins, price), price, int(roundf(pct_car))]
 
 	# Carousel Dots
 	for ch in _sr_dots_row.get_children():
@@ -853,32 +1418,41 @@ func _on_showroom_action() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _showroom_open:
+	if not _showroom_open and not _style_open:
 		return
+	var bot_cut: float = 180.0 if _showroom_open else 166.0
 	if event is InputEventScreenTouch:
 		var t: InputEventScreenTouch = event as InputEventScreenTouch
 		var vh: float = get_viewport_rect().size.y
-		if t.pressed and t.position.y > 90.0 and t.position.y < vh - 180.0:
+		if t.pressed and t.position.y > 90.0 and t.position.y < vh - bot_cut:
 			_drag_active = true
 			_drag_last_x = t.position.x
 		elif not t.pressed:
 			_drag_active = false
 	elif event is InputEventScreenDrag and _drag_active:
 		var d: InputEventScreenDrag = event as InputEventScreenDrag
-		_car_spin_deg += (d.position.x - _drag_last_x) * 0.48
+		var dx: float = (d.position.x - _drag_last_x) * 0.50
+		if _showroom_open:
+			_car_spin_deg += dx
+		else:
+			_lion_spin_deg += dx
 		_drag_last_x = d.position.x
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		var vh: float = get_viewport_rect().size.y
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed and mb.position.y > 90.0 and mb.position.y < vh - 180.0:
+			if mb.pressed and mb.position.y > 90.0 and mb.position.y < vh - bot_cut:
 				_drag_active = true
 				_drag_last_x = mb.position.x
 			elif not mb.pressed:
 				_drag_active = false
 	elif event is InputEventMouseMotion and _drag_active:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
-		_car_spin_deg += (mm.position.x - _drag_last_x) * 0.48
+		var dx: float = (mm.position.x - _drag_last_x) * 0.50
+		if _showroom_open:
+			_car_spin_deg += dx
+		else:
+			_lion_spin_deg += dx
 		_drag_last_x = mm.position.x
 
 
@@ -899,6 +1473,26 @@ func _process(delta: float) -> void:
 			_hero_car.rotation_degrees.y = _car_spin_deg
 		if _turntable:
 			_turntable.rotation_degrees.y = _car_spin_deg * 0.35
+	elif _style_open:
+		# Dramatic full-screen spotlight camera focused right onto Sheru Bhai!
+		if _camera:
+			var target_st := Vector3(-1.35, 1.62, -0.15)
+			_camera.position = _camera.position.lerp(target_st, smooth)
+			_camera.look_at(Vector3(-1.35, 1.05, -3.2), Vector3.UP)
+		if not _drag_active:
+			_lion_spin_deg += dt * 16.0
+		if _hero_data.has("root"):
+			var sroot: Node3D = _hero_data["root"] as Node3D
+			if sroot:
+				if _hero_pop > 0.0:
+					_hero_pop = maxf(0.0, _hero_pop - dt * 4.2)
+					var sp: float = 1.0 + sin(_hero_pop * PI) * 0.12
+					sroot.scale = Vector3(sp, sp, sp)
+				else:
+					sroot.scale = Vector3.ONE
+				sroot.rotation_degrees.y = _lion_spin_deg
+		if _turntable:
+			_turntable.rotation_degrees.y = _lion_spin_deg * 0.45
 	else:
 		if _camera:
 			var look_x: float = -0.75 if (_drawer_panel.visible and _drawer_kind == "style") else 0.0
@@ -966,13 +1560,39 @@ func _open_settings() -> void:
 
 
 func _refresh_labels() -> void:
-	_coins_lbl.text = "%d" % int(SaveManager.data["coins"])
+	var coins: int = int(SaveManager.data["coins"])
+	_coins_lbl.text = "%d" % coins
 	_best_lbl.text = "BEST %d" % int(SaveManager.data["best_score"])
 	if _sr_coins_lbl:
-		_sr_coins_lbl.text = "%d" % int(SaveManager.data["coins"])
+		_sr_coins_lbl.text = "%d" % coins
+	if _st_coins_lbl:
+		_st_coins_lbl.text = "%d" % coins
 	_daily_btn.disabled = not SaveManager.can_claim_daily()
 	_daily_btn.sub_label = "DAILY" if SaveManager.can_claim_daily() else "DONE"
 	_daily_btn.queue_redraw()
+	# Update Home Screen Next Car Unlock Goal
+	if _home_next_lbl and _home_next_bar:
+		var best_idx: int = -1
+		var best_price: int = 9999999
+		for i in range(GameData.VEHICLES.size()):
+			var vv: Dictionary = GameData.VEHICLES[i]
+			if not SaveManager.data["unlocked_vehicles"].has(str(vv["id"])):
+				var p: int = int(vv["price"])
+				if p < best_price:
+					best_price = p
+					best_idx = i
+		_home_next_idx = best_idx
+		if best_idx >= 0:
+			var next_v: Dictionary = GameData.VEHICLES[best_idx]
+			var pct: float = clampf((float(coins) / maxf(1.0, float(best_price))) * 100.0, 0.0, 100.0)
+			_home_next_bar.value = pct
+			if coins >= best_price:
+				_home_next_lbl.text = "UNLOCK %s!" % str(next_v["name"]).to_upper()
+			else:
+				_home_next_lbl.text = "NEXT: %s  ·  %d/%d" % [str(next_v["name"]).to_upper(), coins, best_price]
+		else:
+			_home_next_bar.value = 100.0
+			_home_next_lbl.text = "ALL CARS UNLOCKED!"
 
 
 func _toggle_drawer(kind: String) -> void:

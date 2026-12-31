@@ -29,7 +29,7 @@ var _mesh_rim: CylinderMesh
 
 # Object pools (zero runtime GC churn!)
 var _coin_pool: Array[MeshInstance3D] = []
-var _powerup_pool: Array[Node3D] = []
+var _powerup_pools: Dictionary = {}
 var _car_pool: Array[Node3D] = []
 var _bus_pool: Array[Node3D] = []
 var _barrier_pool: Array[Node3D] = []
@@ -100,8 +100,15 @@ var _near_misses: int = 0
 var _challenge_timer: float = 60.0
 var _vehicles_entered: int = 0
 var _active_powerups: Dictionary = {}
+var _zone_idx: int = 0
+var _next_milestone: int = 250
+var _announced_best: bool = false
+var _car_ready_announced: bool = false
+var _last_charge_pct: int = -1
+var _last_hybrid_ready: bool = false
+var _last_xp_hud_state: String = ""
 
-var _invuln_timer: float = 1.2
+var _invuln_timer: float = 0.9
 var _hitstop_timer: float = 0.0
 var _camera_trauma: float = 0.0
 var _flash_alpha: float = 0.0
@@ -133,8 +140,15 @@ var _fuel_bar: ProgressBar
 var _dialogue_lbl: Label
 var _dialogue_panel: PanelContainer
 var _dialogue_timer: float = 0.0
+var _pop_lbl: Label
+var _pop_timer: float = 0.0
+var _combo_panel: PanelContainer
+var _combo_lbl: Label
+var _zone_lbl: Label
 var _powerup_lbl: Label
 var _hybrid_btn: GameIconButton
+var _xp_label: Label
+var _xp_glow_panel: PanelContainer
 var _sound_btn: GameIconButton
 var _touch_layer: Control
 var _left_btn: GameIconButton
@@ -175,14 +189,15 @@ func _ready() -> void:
 	_world.apply_biome_and_weather(_biome, _weather)
 	PerfManager.thermal_tier_changed.connect(_on_thermal_tier_changed)
 
-	_spawn_coin_arc(1, -24.0, 5, 0.95, 0.0)
-	_spawn_challenge_row(-60.0)
-	_spawn_challenge_row(-96.0)
-	_spawn_challenge_row(-132.0)
+	_spawn_coin_arc(1, -22.0, 5, 0.95, 0.0)
+	_spawn_challenge_row(-64.0)
+	_spawn_challenge_row(-104.0)
+	_spawn_challenge_row(-144.0)
 	if _mode == "street_race":
 		_spawn_rivals()
 
 	_show_dialogue(GameData.pick_dialogue("start"))
+	_show_pop("ZONE 1 · WARM-UP", UiTheme.COLOR_CYAN)
 	AudioManager.set_bgm_mode("rush")
 
 
@@ -261,20 +276,16 @@ func _prewarm_pools() -> void:
 		add_child(cm)
 		_coin_pool.append(cm)
 
-	for i in range(6):
-		var grp := Node3D.new()
-		var orb := MeshInstance3D.new()
-		orb.name = "Orb"
-		orb.mesh = _mesh_powerup
-		grp.add_child(orb)
-		var halo := MeshInstance3D.new()
-		halo.name = "Halo"
-		halo.mesh = _mesh_halo
-		halo.rotation_degrees.x = 90.0
-		grp.add_child(halo)
-		grp.visible = false
-		add_child(grp)
-		_powerup_pool.append(grp)
+	# Prewarm distinct sculpted 3D power-up pools (Magnet, Shield, Jetpack, Nitro, Aura, Squad, Escape)
+	for pk in GameData.POWER_UPS.keys():
+		var pid: String = str(pk)
+		var arr: Array[Node3D] = []
+		for j in range(2):
+			var pnode: Node3D = ActorFactory.build_powerup_mesh(pid)
+			pnode.visible = false
+			add_child(pnode)
+			arr.append(pnode)
+		_powerup_pools[pid] = arr
 
 	var car_cols: Array[Color] = [Color("#f5c242"), Color("#e11d48"), Color("#2563eb"), Color("#f8fafc"), Color("#16a34a")]
 	for i in range(10):
@@ -421,7 +432,15 @@ func _sync_actor_visibility() -> void:
 		_nitro_btn.visible = not btn_running
 	if _hybrid_btn:
 		_hybrid_btn.icon_kind = "car" if running else "runner"
-		_hybrid_btn.sub_label = "DRIVE" if running else "RUN"
+		if running:
+			var rdy: bool = (_mode == "free_roam" or _vehicle_charge >= 100.0)
+			_hybrid_btn.sub_label = "DRIVE!" if rdy else ("CAR %d%%" % int(_vehicle_charge))
+			_hybrid_btn.ring_progress = 1.0 if rdy else clampf(_vehicle_charge / 100.0, 0.0, 1.0)
+			UiTheme.style_car_ready_button(_hybrid_btn, rdy)
+		else:
+			_hybrid_btn.sub_label = "RUN"
+			_hybrid_btn.ring_progress = -1.0
+			UiTheme.style_car_ready_button(_hybrid_btn, false)
 		_hybrid_btn.queue_redraw()
 
 
@@ -434,11 +453,15 @@ func _setup_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(root)
 
-	# Top-Left Compact Floating Score Badge
+	# Top-Left Compact Score + Zone + Live Combo Badge
+	var tl_wrap := VBoxContainer.new()
+	tl_wrap.position = Vector2(20, 16)
+	tl_wrap.add_theme_constant_override("separation", 6)
+	root.add_child(tl_wrap)
+
 	var tl_panel := PanelContainer.new()
-	tl_panel.position = Vector2(20, 16)
 	UiTheme.style_hud_panel(tl_panel, UiTheme.COLOR_GOLD, 16, 16, 8)
-	root.add_child(tl_panel)
+	tl_wrap.add_child(tl_panel)
 	var tl := VBoxContainer.new()
 	tl.add_theme_constant_override("separation", 1)
 	tl_panel.add_child(tl)
@@ -446,7 +469,7 @@ func _setup_hud() -> void:
 	_score_lbl.add_theme_font_size_override("font_size", 28)
 	_score_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
 	_score_lbl.add_theme_color_override("font_outline_color", UiTheme.COLOR_OUTLINE)
-	_score_lbl.add_theme_constant_override("outline_size", 4)
+	_score_lbl.add_theme_constant_override("outline_size", 3)
 	tl.add_child(_score_lbl)
 	var sub_row := HBoxContainer.new()
 	sub_row.add_theme_constant_override("separation", 12)
@@ -457,12 +480,40 @@ func _setup_hud() -> void:
 	sub_row.add_child(_coins_lbl)
 	_health_lbl = Label.new()
 	_health_lbl.add_theme_font_size_override("font_size", 15)
-	_health_lbl.add_theme_color_override("font_color", Color("#ff6b6b"))
+	_health_lbl.add_theme_color_override("font_color", Color("#fb7185"))
 	sub_row.add_child(_health_lbl)
 	_info_lbl = Label.new()
 	_info_lbl.add_theme_font_size_override("font_size", 12)
 	_info_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT_MUTED)
 	tl.add_child(_info_lbl)
+	_zone_lbl = Label.new()
+	_zone_lbl.add_theme_font_size_override("font_size", 11)
+	_zone_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
+	tl.add_child(_zone_lbl)
+
+	# Glowing Combo Multiplier Badge (appears when streaking!)
+	_combo_panel = PanelContainer.new()
+	_combo_panel.visible = false
+	UiTheme.style_pill_badge(_combo_panel, UiTheme.COLOR_GOLD, 14, 5)
+	tl_wrap.add_child(_combo_panel)
+	_combo_lbl = Label.new()
+	_combo_lbl.add_theme_font_size_override("font_size", 15)
+	_combo_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	_combo_panel.add_child(_combo_lbl)
+
+	# Center Floating Dopamine Popup (CLOSE CALL!, x3 COMBO!, JETPACK SKY!, CAR READY!)
+	_pop_lbl = Label.new()
+	_pop_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_pop_lbl.position = Vector2(-240, 88)
+	_pop_lbl.custom_minimum_size = Vector2(480, 46)
+	_pop_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pop_lbl.add_theme_font_size_override("font_size", 28)
+	_pop_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	_pop_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.06, 0.12, 0.88))
+	_pop_lbl.add_theme_constant_override("outline_size", 5)
+	_pop_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop_lbl.visible = false
+	root.add_child(_pop_lbl)
 
 	# Screen impact flash vignette overlay (red damage, cyan shield, gold boost)
 	_flash_rect = ColorRect.new()
@@ -471,32 +522,29 @@ func _setup_hud() -> void:
 	_flash_rect.color = Color(1.0, 0.15, 0.15, 0.0)
 	root.add_child(_flash_rect)
 
-	# Top-Right Chunky Arcade Icon Buttons
+	# Top-Right Sleek Angled Utility Buttons (CAR button moved to handy bottom-right thumb arc!)
 	var tr := HBoxContainer.new()
 	tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	tr.position = Vector2(-286, 16)
+	tr.position = Vector2(-206, 16)
 	tr.add_theme_constant_override("separation", 10)
 	root.add_child(tr)
 
-	_hybrid_btn = UiTheme.make_icon_button("car" if _phase == "running" else "runner", Vector2(66, 58), UiTheme.COLOR_GOLD, "DRIVE" if _phase == "running" else "RUN", Color(0.11, 0.24, 0.45, 0.90), false)
-	_hybrid_btn.pressed.connect(_toggle_hybrid)
-	tr.add_child(_hybrid_btn)
 	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
-	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(54, 58), UiTheme.COLOR_GOLD, "", Color(0.11, 0.24, 0.45, 0.90), false)
+	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(56, 56), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.32, 0.85), false)
 	_sound_btn.pressed.connect(_toggle_mute)
 	tr.add_child(_sound_btn)
-	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(54, 58), UiTheme.COLOR_CYAN, "CAM", Color(0.08, 0.28, 0.48, 0.90), false)
+	var cam_btn: GameIconButton = UiTheme.make_icon_button("cam", Vector2(56, 56), UiTheme.COLOR_CYAN, "CAM", Color(0.06, 0.22, 0.38, 0.85), false)
 	cam_btn.pressed.connect(func(): _camera_mode = (_camera_mode + 1) % 4)
 	tr.add_child(cam_btn)
-	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(54, 58), UiTheme.COLOR_TEXT, "", Color(0.24, 0.14, 0.34, 0.90), false)
+	var pause_btn: GameIconButton = UiTheme.make_icon_button("pause", Vector2(56, 56), UiTheme.COLOR_TEXT, "", Color(0.18, 0.12, 0.28, 0.85), false)
 	pause_btn.pressed.connect(_toggle_pause)
 	tr.add_child(pause_btn)
 
-	# Bottom-Center Dialogue & Speedometer Gauge
+	# Bottom-Center Dialogue, Active Power-Up Indicator & Glowing Car XP / Speedometer Gauge
 	var bc := VBoxContainer.new()
 	bc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bc.position = Vector2(-170, -134)
-	bc.custom_minimum_size = Vector2(340, 118)
+	bc.position = Vector2(-178, -138)
+	bc.custom_minimum_size = Vector2(356, 124)
 	bc.alignment = BoxContainer.ALIGNMENT_END
 	bc.add_theme_constant_override("separation", 5)
 	bc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -504,7 +552,7 @@ func _setup_hud() -> void:
 
 	_dialogue_panel = PanelContainer.new()
 	_dialogue_panel.visible = false
-	UiTheme.style_hud_panel(_dialogue_panel, UiTheme.COLOR_GOLD, 14, 14, 5)
+	UiTheme.style_hud_panel(_dialogue_panel, UiTheme.COLOR_GOLD, 12, 14, 5)
 	bc.add_child(_dialogue_panel)
 	_dialogue_lbl = Label.new()
 	_dialogue_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -518,26 +566,31 @@ func _setup_hud() -> void:
 	_powerup_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
 	bc.add_child(_powerup_lbl)
 
-	var gauge := PanelContainer.new()
-	UiTheme.style_hud_panel(gauge, UiTheme.COLOR_OUTLINE, 14, 14, 7)
-	bc.add_child(gauge)
+	_xp_glow_panel = PanelContainer.new()
+	UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_CYAN, 14, 16, 8)
+	bc.add_child(_xp_glow_panel)
 	var gv := VBoxContainer.new()
 	gv.add_theme_constant_override("separation", 4)
-	gauge.add_child(gv)
+	_xp_glow_panel.add_child(gv)
 	_speed_lbl = Label.new()
 	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_speed_lbl.add_theme_font_size_override("font_size", 20)
+	_speed_lbl.add_theme_font_size_override("font_size", 19)
 	_speed_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
 	gv.add_child(_speed_lbl)
+	_xp_label = Label.new()
+	_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_xp_label.add_theme_font_size_override("font_size", 11)
+	_xp_label.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
+	gv.add_child(_xp_label)
 	_nitro_bar = ProgressBar.new()
 	_nitro_bar.max_value = 100.0
-	_nitro_bar.custom_minimum_size = Vector2(248, 12)
-	UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_GOLD, 12.0)
+	_nitro_bar.custom_minimum_size = Vector2(268, 13)
+	UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_CYAN, 13.0)
 	gv.add_child(_nitro_bar)
 	_fuel_bar = ProgressBar.new()
 	_fuel_bar.max_value = 100.0
-	_fuel_bar.custom_minimum_size = Vector2(248, 9)
-	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_GREEN, 9.0)
+	_fuel_bar.custom_minimum_size = Vector2(268, 9)
+	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_PLAY_GREEN_LIGHT, 9.0)
 	gv.add_child(_fuel_bar)
 
 	# Mobile Circular Vector-Icon Controls (spacious, resizable, draggable!)
@@ -603,7 +656,7 @@ func _setup_hud() -> void:
 	_drift_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "drift", _drift_btn))
 	_touch_layer.add_child(_drift_btn)
 
-	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(112, 112), UiTheme.COLOR_ORANGE, "NITRO", Color(0.32, 0.12, 0.04, 0.86), true)
+	_nitro_btn = UiTheme.make_icon_button("nitro", Vector2(112, 112), UiTheme.COLOR_ORANGE, "NITRO", Color(0.32, 0.12, 0.04, 0.88), true)
 	_nitro_btn.button_down.connect(func():
 		if _editing_controls or _paused or _finished:
 			return
@@ -612,6 +665,18 @@ func _setup_hud() -> void:
 	_nitro_btn.button_up.connect(func(): _touch_nitro = false)
 	_nitro_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "nitro", _nitro_btn))
 	_touch_layer.add_child(_nitro_btn)
+
+	# Prominent Radial-XP CAR / DRIVE Button right inside the bottom-right thumb cluster!
+	_hybrid_btn = UiTheme.make_icon_button("car" if _phase == "running" else "runner", Vector2(102, 102), UiTheme.COLOR_CYAN, "CAR 60%", Color(0.05, 0.10, 0.22, 0.84), true)
+	_hybrid_btn.ring_progress = clampf(_vehicle_charge / 100.0, 0.0, 1.0)
+	_hybrid_btn.ring_color = UiTheme.COLOR_CYAN
+	_hybrid_btn.pressed.connect(func():
+		if _editing_controls:
+			return
+		_toggle_hybrid()
+	)
+	_hybrid_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "hybrid", _hybrid_btn))
+	_touch_layer.add_child(_hybrid_btn)
 
 	get_viewport().size_changed.connect(_apply_control_layout)
 	_apply_control_layout()
@@ -733,8 +798,9 @@ func _setup_hud() -> void:
 	UiTheme.style_glass_button(rst_btn, UiTheme.COLOR_ORANGE, 10, 12, 8, 6)
 	rst_btn.pressed.connect(func():
 		SaveManager.data["settings"]["btn_offsets"] = {}
-		SaveManager.data["settings"]["control_scale"] = 1.18
-		SaveManager.data["settings"]["control_lift"] = 24.0
+		SaveManager.data["settings"]["control_scale"] = 1.34
+		SaveManager.data["settings"]["control_lift"] = 34.0
+		SaveManager.data["settings"]["control_opacity"] = 0.94
 		SaveManager.data["settings"]["swap_controls"] = false
 		_apply_control_layout()
 	)
@@ -787,8 +853,8 @@ func _setup_hud() -> void:
 
 
 func _get_default_ctrl_pos(key: String, sz: Vector2, vp: Vector2, lift: float, swap: bool) -> Vector2:
-	var pad_x: float = 20.0
-	var pad_y: float = 18.0 + lift
+	var pad_x: float = 22.0
+	var pad_y: float = 16.0 + lift
 	var gap: float = 14.0
 	var left_group: bool = (key == "left" or key == "right")
 	var on_right: bool = (not left_group) if not swap else left_group
@@ -803,10 +869,14 @@ func _get_default_ctrl_pos(key: String, sz: Vector2, vp: Vector2, lift: float, s
 		return Vector2(bx, vp.y - pad_y - sz.y)
 	elif key == "jump":
 		var bx: float = (vp.x - pad_x - sz.x) if on_right else (pad_x + sz.x + gap)
-		return Vector2(bx, vp.y - pad_y - sz.y * 1.48)
+		return Vector2(bx, vp.y - pad_y - sz.y * 1.44)
 	elif key == "drift":
 		var bx: float = (vp.x - pad_x - sz.x * 2.0 - gap - 8.0) if on_right else pad_x
 		return Vector2(bx, vp.y - pad_y - sz.y)
+	elif key == "hybrid":
+		# Handy right above SLIDE/DRIFT on the player's action thumb arc!
+		var bx: float = (vp.x - pad_x - sz.x * 2.35 - gap) if on_right else (pad_x + sz.x * 1.35 + gap)
+		return Vector2(bx, vp.y - pad_y - sz.y * 2.15)
 	else: # nitro
 		var bx: float = (vp.x - pad_x - sz.x) if on_right else (pad_x + sz.x + gap + 8.0)
 		return Vector2(bx, vp.y - pad_y - sz.y)
@@ -817,9 +887,9 @@ func _apply_control_layout() -> void:
 		return
 	var s: Dictionary = SaveManager.data["settings"]
 	_touch_layer.visible = _editing_controls or bool(s.get("touch_controls", true))
-	var sc: float = clampf(float(s.get("control_scale", 1.18)), 0.85, 1.65)
-	var op: float = clampf(float(s.get("control_opacity", 0.90)), 0.40, 1.0)
-	var lift: float = clampf(float(s.get("control_lift", 24.0)), 0.0, 96.0)
+	var sc: float = clampf(float(s.get("control_scale", 1.34)), 0.85, 1.65)
+	var op: float = clampf(float(s.get("control_opacity", 0.94)), 0.40, 1.0)
+	var lift: float = clampf(float(s.get("control_lift", 34.0)), 0.0, 96.0)
 	var swap: bool = bool(s.get("swap_controls", false))
 	var offsets: Dictionary = s.get("btn_offsets", {})
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -827,18 +897,19 @@ func _apply_control_layout() -> void:
 		vp = Vector2(1280.0, 720.0)
 
 	var entries: Array[Dictionary] = [
-		{"key": "left", "btn": _left_btn, "base": Vector2(98.0, 98.0)},
-		{"key": "right", "btn": _right_btn, "base": Vector2(98.0, 98.0)},
-		{"key": "jump", "btn": _jump_btn, "base": Vector2(104.0, 104.0)},
-		{"key": "slide", "btn": _slide_btn, "base": Vector2(98.0, 98.0)},
-		{"key": "drift", "btn": _drift_btn, "base": Vector2(102.0, 102.0)},
-		{"key": "nitro", "btn": _nitro_btn, "base": Vector2(112.0, 112.0)},
+		{"key": "left", "btn": _left_btn, "base": Vector2(96.0, 96.0)},
+		{"key": "right", "btn": _right_btn, "base": Vector2(96.0, 96.0)},
+		{"key": "jump", "btn": _jump_btn, "base": Vector2(102.0, 102.0)},
+		{"key": "slide", "btn": _slide_btn, "base": Vector2(96.0, 96.0)},
+		{"key": "drift", "btn": _drift_btn, "base": Vector2(100.0, 100.0)},
+		{"key": "nitro", "btn": _nitro_btn, "base": Vector2(108.0, 108.0)},
+		{"key": "hybrid", "btn": _hybrid_btn, "base": Vector2(96.0, 96.0)},
 	]
 	for entry in entries:
 		var k: String = str(entry["key"])
 		var btn: GameIconButton = entry["btn"] as GameIconButton
 		var base_sz: Vector2 = entry["base"] as Vector2
-		var sz: Vector2 = base_sz * sc
+		var sz: Vector2 = base_sz * minf(sc, 1.48 if vp.y < 800.0 else sc)
 		var def_pos: Vector2 = _get_default_ctrl_pos(k, sz, vp, lift, swap)
 		var off_arr: Array = offsets.get(k, [0.0, 0.0])
 		var ox: float = float(off_arr[0]) if off_arr.size() >= 2 else 0.0
@@ -1077,13 +1148,17 @@ func _toggle_hybrid() -> void:
 func _enter_driving() -> void:
 	_phase = "driving"
 	_vehicle_charge = 0.0
+	_car_ready_announced = false
+	_last_hybrid_ready = false
+	_last_xp_hud_state = ""
 	_fuel = 100.0
-	_nitro = maxf(_nitro, 70.0)
-	_speed_ms = maxf(38.0, _speed_ms * 1.6)
+	_nitro = maxf(_nitro, 75.0)
+	_speed_ms = maxf(34.0, _speed_ms * 1.45)
 	_vehicles_entered += 1
-	_invuln_timer = 1.4
+	_invuln_timer = 1.0
 	_sync_actor_visibility()
 	AudioManager.play_powerup()
+	_show_pop("BILLIONAIRE DRIVE!", UiTheme.COLOR_GOLD)
 	_show_dialogue(GameData.pick_dialogue("enter_car"))
 
 
@@ -1092,7 +1167,7 @@ func _exit_driving() -> void:
 	_player_y = 1.6
 	_player_vy = 6.0
 	_is_grounded = false
-	_invuln_timer = 1.5
+	_invuln_timer = 1.1
 	_sync_actor_visibility()
 	AudioManager.play_jump()
 	_show_dialogue(GameData.pick_dialogue("exit_car"))
@@ -1102,6 +1177,38 @@ func _show_dialogue(txt: String) -> void:
 	_dialogue_lbl.text = "\"%s\"" % txt
 	_dialogue_panel.visible = true
 	_dialogue_timer = 2.6
+
+
+func _show_pop(txt: String, col: Color) -> void:
+	if not _pop_lbl:
+		return
+	_pop_lbl.text = txt
+	_pop_lbl.add_theme_color_override("font_color", col)
+	_pop_lbl.visible = true
+	_pop_lbl.modulate.a = 1.0
+	_pop_lbl.pivot_offset = _pop_lbl.size * 0.5
+	_pop_lbl.scale = Vector2(0.75, 0.75)
+	var tw: Tween = _pop_lbl.create_tween()
+	tw.tween_property(_pop_lbl, "scale", Vector2(1.12, 1.12), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_pop_lbl, "scale", Vector2(1.0, 1.0), 0.12)
+	_pop_timer = 1.35
+
+
+func _get_zone_index() -> int:
+	if _distance < 180.0:
+		return 0
+	elif _distance < 450.0:
+		return 1
+	elif _distance < 850.0:
+		return 2
+	elif _distance < 1400.0:
+		return 3
+	return 4
+
+
+func _get_zone_name(z_idx: int) -> String:
+	var names: Array[String] = ["WARM-UP", "CRUISING", "RUSH HOUR", "HYPERWAY", "LEGENDARY"]
+	return names[clampi(z_idx, 0, names.size() - 1)]
 
 
 func _process(delta: float) -> void:
@@ -1114,6 +1221,12 @@ func _process(delta: float) -> void:
 		_dialogue_timer -= dt
 		if _dialogue_timer <= 0.0:
 			_dialogue_panel.visible = false
+	if _pop_timer > 0.0:
+		_pop_timer -= dt
+		if _pop_timer <= 0.35 and _pop_lbl:
+			_pop_lbl.modulate.a = clampf(_pop_timer / 0.35, 0.0, 1.0)
+		if _pop_timer <= 0.0 and _pop_lbl:
+			_pop_lbl.visible = false
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
 		return
@@ -1121,7 +1234,7 @@ func _process(delta: float) -> void:
 	_invuln_timer = maxf(0.0, _invuln_timer - dt)
 	_boost_timer = maxf(0.0, _boost_timer - dt)
 	_stumble_timer = maxf(0.0, _stumble_timer - dt)
-	_camera_trauma = maxf(0.0, _camera_trauma - 1.8 * dt)
+	_camera_trauma = maxf(0.0, _camera_trauma - 1.9 * dt)
 	_update_particles(dt)
 	if _flash_alpha > 0.001:
 		_flash_alpha = maxf(0.0, _flash_alpha - dt * 2.4)
@@ -1132,13 +1245,43 @@ func _process(delta: float) -> void:
 		if _combo_timer <= 0.0:
 			_combo = 0
 
+	# Blink active actor briefly during post-hit invulnerability for clear feedback
+	var blink_on: bool = (_invuln_timer <= 0.0) or (int(_elapsed * 18.0) % 2 == 0)
+	if _phase == "running":
+		_runner_node.visible = blink_on
+	else:
+		_vehicle_node.visible = blink_on
+
+	# Car XP & Glowing Ready Button update!
 	if _hybrid_btn:
-		if _phase == "running" and (_mode == "free_roam" or _vehicle_charge >= 100.0):
-			_hybrid_btn.pulse_amount = fmod(_elapsed * 1.8, 1.0)
+		if _phase == "running":
+			var is_ready: bool = (_mode == "free_roam" or _vehicle_charge >= 100.0)
+			_hybrid_btn.ring_progress = 1.0 if is_ready else clampf(_vehicle_charge / 100.0, 0.0, 1.0)
+			_hybrid_btn.ring_color = UiTheme.COLOR_GOLD if is_ready else UiTheme.COLOR_CYAN
+			if is_ready != _last_hybrid_ready:
+				_last_hybrid_ready = is_ready
+				UiTheme.style_car_ready_button(_hybrid_btn, is_ready)
+			if is_ready:
+				_hybrid_btn.pulse_amount = fmod(_elapsed * 2.0, 1.0)
+				_hybrid_btn.pivot_offset = _hybrid_btn.size * 0.5
+				var ps: float = 1.0 + sin(_elapsed * 7.0) * 0.06
+				_hybrid_btn.scale = Vector2(ps, ps)
+				if not _car_ready_announced and _mode != "free_roam":
+					_car_ready_announced = true
+					AudioManager.play_powerup()
+					_trigger_flash(UiTheme.COLOR_GOLD, 0.24)
+					_show_pop("CAR READY! TAP DRIVE", UiTheme.COLOR_GOLD)
+			else:
+				_hybrid_btn.pulse_amount = 0.0
+				_hybrid_btn.scale = Vector2.ONE
+				var pct_i: int = int(_vehicle_charge)
+				if pct_i != _last_charge_pct:
+					_last_charge_pct = pct_i
+					_hybrid_btn.sub_label = "CAR %d%%" % pct_i
 			_hybrid_btn.queue_redraw()
-		elif _hybrid_btn.pulse_amount > 0.0:
+		else:
 			_hybrid_btn.pulse_amount = 0.0
-			_hybrid_btn.queue_redraw()
+			_hybrid_btn.scale = Vector2.ONE
 
 	for key in _active_powerups.keys():
 		_active_powerups[key] = float(_active_powerups[key]) - dt
@@ -1160,8 +1303,30 @@ func _process(delta: float) -> void:
 
 	var dist_step: float = _speed_ms * dt
 	_distance += dist_step
-	var mult: int = (2 if has_aura else 1) * (1 + mini(4, int(floor(float(_combo) / 10.0))))
+	var mult: int = (2 if has_aura else 1) * (1 + mini(4, int(floor(float(_combo) / 8.0))))
 	_score += dist_step * 2.4 * float(mult)
+
+	# Strategic Zone Progression + Milestones + New Best Celebration!
+	var new_z: int = _get_zone_index()
+	if new_z > _zone_idx:
+		_zone_idx = new_z
+		AudioManager.play_powerup()
+		_trigger_flash(UiTheme.COLOR_CYAN, 0.18)
+		_show_pop("ZONE %d · %s!" % [_zone_idx + 1, _get_zone_name(_zone_idx)], UiTheme.COLOR_CYAN)
+
+	if int(_distance) >= _next_milestone:
+		_show_pop("%dm MILESTONE! +200" % _next_milestone, UiTheme.COLOR_GOLD_LIGHT)
+		_score += 200.0
+		_coins_run += 10
+		AudioManager.play_powerup()
+		_next_milestone += 250
+
+	var prev_best: int = int(SaveManager.data["best_score"])
+	if prev_best > 0 and not _announced_best and int(_score) > prev_best:
+		_announced_best = true
+		_show_pop("NEW BEST SCORE!", UiTheme.COLOR_GOLD)
+		_trigger_flash(UiTheme.COLOR_GOLD, 0.22)
+		AudioManager.play_victory()
 
 	if _mode == "endless_rush":
 		var next_biome: String = GameData.get_biome_for_distance(_distance)
@@ -1185,15 +1350,17 @@ func _process(delta: float) -> void:
 			_bodyguards[i].position = Vector3(bx, 0.0, -4.6)
 
 	_spawn_cursor += dist_step
-	var interval: float = 28.0 if _mode == "traffic_challenge" else 34.0
+	var interval: float = maxf(24.0, 38.0 - float(_zone_idx) * 2.8)
+	if _mode == "traffic_challenge":
+		interval = 26.0
 	if _spawn_cursor >= interval:
 		_spawn_cursor = 0.0
-		_spawn_challenge_row(-145.0)
+		_spawn_challenge_row(-148.0)
 
 	_update_rivals(dt)
 	_update_pickups(dt, has_magnet, has_aura)
-	_update_obstacles(dt, has_bodyguards, has_shield, has_super_nitro)
-	_update_camera(dt)
+	_update_obstacles(dt, has_bodyguards, has_shield, has_super_nitro, has_jetpack)
+	_update_camera(dt, has_jetpack)
 	_update_hud()
 	_check_completion()
 
@@ -1211,12 +1378,15 @@ func _play_runner_anim(target: String, speed_scale: float = 1.0) -> void:
 
 
 func _step_runner(dt: float, jetpack: bool, super_nitro: bool) -> void:
-	var target_spd: float = minf(38.0, 21.5 + _distance * 0.007) * (1.45 if (super_nitro or jetpack) else 1.0)
-	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-3.2 * dt))
+	# Slow, welcoming warm-up speed ramping smoothly through 5 toughness zones!
+	var zone_speeds: Array[float] = [16.5, 21.0, 26.5, 32.0, 38.5]
+	var base_spd: float = zone_speeds[_zone_idx]
+	var target_spd: float = base_spd * (1.42 if (super_nitro or jetpack) else 1.0)
+	_speed_ms = lerpf(_speed_ms, target_spd, 1.0 - exp(-2.8 * dt))
 	_runner_action_timer = maxf(0.0, _runner_action_timer - dt)
 
 	if jetpack:
-		_player_y = lerpf(_player_y, 5.2, 1.0 - exp(-8.0 * dt))
+		_player_y = lerpf(_player_y, 5.2, 1.0 - exp(-7.5 * dt))
 		_player_vy = 0.0
 		_is_grounded = false
 		_slide_timer = 0.0
@@ -1386,20 +1556,26 @@ func _release_obstacle(kind: String, n: Node3D) -> void:
 
 
 func _spawn_challenge_row(z_pos: float) -> void:
-	var open_lane: int = randi() % 3
+	# Strategic difficulty curve: Zone 1 blocks only 1 lane; later zones block 2 lanes + faster buses!
+	var block_count: int = 1 if _zone_idx == 0 else (1 if (_zone_idx == 1 and randf() < 0.45) else 2)
+	var lanes: Array[int] = [0, 1, 2]
+	lanes.shuffle()
+	var open_lanes: Array[int] = []
+	for li in range(3 - block_count):
+		open_lanes.append(lanes[li])
+
 	for lane in range(3):
 		var x: float = GameData.LANE_POSITIONS[lane]
-		if lane == open_lane:
+		if open_lanes.has(lane):
 			var roll: float = randf()
 			if roll < 0.22:
-				# Glowing Electric Cyan Speed Boost Pad!
 				var bp: Node3D = _boost_pool.pop_back() if not _boost_pool.is_empty() else ActorFactory.build_boost_pad()
 				if not bp.get_parent():
 					add_child(bp)
 				bp.visible = true
 				bp.position = Vector3(x, 0.0, z_pos)
 				_obstacles.append({"kind": "boost", "node": bp, "x": x, "z": z_pos, "speed": 0.0, "near": true})
-			elif roll < 0.56:
+			elif roll < 0.62:
 				_spawn_coin_arc(lane, z_pos + 4.0, 5, 0.95, 0.0)
 			else:
 				_spawn_powerup(lane, z_pos)
@@ -1407,66 +1583,51 @@ func _spawn_challenge_row(z_pos: float) -> void:
 
 		var type_roll: float = randf()
 		if _phase == "running" and type_roll < 0.28 and not _barrier_pool.is_empty():
-			# Low Jump Barrier + guiding curved coin arc overhead!
 			var bar: Node3D = _barrier_pool.pop_back()
 			bar.visible = true
 			bar.position = Vector3(x, 0.0, z_pos)
 			_obstacles.append({"kind": "barrier", "node": bar, "x": x, "z": z_pos, "speed": 0.0, "near": false})
 			_spawn_coin_arc(lane, z_pos + 6.0, 5, 0.95, 2.2)
-		elif _phase == "running" and type_roll < 0.52 and not _gate_pool.is_empty():
-			# Overhead Slide Gate!
+		elif _phase == "running" and type_roll < 0.50 and not _gate_pool.is_empty():
 			var gate: Node3D = _gate_pool.pop_back()
 			gate.visible = true
 			gate.position = Vector3(x, 0.0, z_pos)
 			_obstacles.append({"kind": "gate", "node": gate, "x": x, "z": z_pos, "speed": 0.0, "near": false})
-		elif type_roll < 0.72 and not _bus_pool.is_empty():
-			# Tall Mumbai BEST / Express Bus!
+		elif type_roll < (0.66 + float(_zone_idx) * 0.03) and not _bus_pool.is_empty():
 			var bus: Node3D = _bus_pool.pop_back()
 			bus.visible = true
 			bus.position = Vector3(x, 0.0, z_pos)
-			_obstacles.append({"kind": "bus", "node": bus, "x": x, "z": z_pos, "speed": 10.0 + randf() * 4.0, "near": false})
+			_obstacles.append({"kind": "bus", "node": bus, "x": x, "z": z_pos, "speed": 9.0 + float(_zone_idx) * 1.4 + randf() * 3.0, "near": false})
 		elif not _car_pool.is_empty():
-			# Indian Traffic / Kaali-Peeli Taxi
 			var car: Node3D = _car_pool.pop_back()
 			car.visible = true
 			car.position = Vector3(x, 0.0, z_pos)
-			_obstacles.append({"kind": "car", "node": car, "x": x, "z": z_pos, "speed": 14.0 + randf() * 6.0, "near": false})
+			_obstacles.append({"kind": "car", "node": car, "x": x, "z": z_pos, "speed": 12.0 + float(_zone_idx) * 1.8 + randf() * 5.0, "near": false})
 
 
 func _spawn_powerup(lane: int, z_pos: float) -> void:
 	var keys: Array = GameData.POWER_UPS.keys()
 	var pid: String = str(keys[randi() % keys.size()])
-	var meta: Dictionary = GameData.POWER_UPS[pid]
+	if not _powerup_pools.has(pid):
+		_powerup_pools[pid] = []
+	var pool: Array = _powerup_pools[pid] as Array
 	var grp: Node3D
-	if not _powerup_pool.is_empty():
-		grp = _powerup_pool.pop_back()
+	if not pool.is_empty():
+		grp = pool.pop_back() as Node3D
 		grp.visible = true
 	else:
-		grp = Node3D.new()
-		var orb := MeshInstance3D.new()
-		orb.name = "Orb"
-		orb.mesh = _mesh_powerup
-		grp.add_child(orb)
-		var halo := MeshInstance3D.new()
-		halo.name = "Halo"
-		halo.mesh = _mesh_halo
-		halo.rotation_degrees.x = 90.0
-		grp.add_child(halo)
+		grp = ActorFactory.build_powerup_mesh(pid)
 		add_child(grp)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = meta["color"]
-	mat.emission_enabled = true
-	mat.emission = meta["color"]
-	mat.emission_energy_multiplier = 2.0
-	var orb_n: MeshInstance3D = grp.get_node("Orb") as MeshInstance3D
-	var halo_n: MeshInstance3D = grp.get_node("Halo") as MeshInstance3D
-	if orb_n:
-		orb_n.material_override = mat
-	if halo_n:
-		halo_n.material_override = mat
 	var x: float = GameData.LANE_POSITIONS[lane]
-	grp.position = Vector3(x, 1.25, z_pos)
-	_pickups.append({"kind": pid, "node": grp, "x": x, "y": 1.25, "z": z_pos})
+	grp.position = Vector3(x, 1.35, z_pos)
+	_pickups.append({"kind": pid, "node": grp, "x": x, "y": 1.35, "z": z_pos})
+
+
+func _release_powerup(pid: String, n: Node3D) -> void:
+	n.visible = false
+	if not _powerup_pools.has(pid):
+		_powerup_pools[pid] = []
+	(_powerup_pools[pid] as Array).append(n)
 
 
 func _spawn_rivals() -> void:
@@ -1505,132 +1666,156 @@ func _update_rivals(dt: float) -> void:
 func _update_pickups(dt: float, magnet: bool, aura: bool) -> void:
 	for i in range(_pickups.size() - 1, -1, -1):
 		var p: Dictionary = _pickups[i]
-		p["z"] = float(p["z"]) + _speed_ms * dt
+		var prev_z: float = float(p["z"])
+		var new_z: float = prev_z + _speed_ms * dt
+		p["z"] = new_z
 		var n: Node3D = p["node"] as Node3D
-		n.rotation.y += dt * 3.2
 		var is_coin: bool = (str(p["kind"]) == "coin")
-		if is_coin and magnet and float(p["z"]) > -24.0 and float(p["z"]) < 4.0:
-			p["x"] = lerpf(float(p["x"]), _player_x, 1.0 - exp(-13.0 * dt))
-		n.position = Vector3(float(p["x"]), float(p["y"]), float(p["z"]))
+		n.rotation.y += dt * (3.6 if is_coin else 2.4)
+		var bob: float = 0.0 if is_coin else sin(_elapsed * 4.5 + float(i)) * 0.22
+		if is_coin and magnet and new_z > -26.0 and new_z < 4.0:
+			p["x"] = lerpf(float(p["x"]), _player_x, 1.0 - exp(-14.0 * dt))
+			p["y"] = lerpf(float(p["y"]), _player_y + 1.0, 1.0 - exp(-10.0 * dt))
+		n.position = Vector3(float(p["x"]), float(p["y"]) + bob, new_z)
 
-		if absf(float(p["x"]) - _player_x) < 1.55 and absf(float(p["z"])) < 2.3:
+		var x_hit: bool = absf(float(p["x"]) - _player_x) < 1.65
+		var y_hit: bool = absf(float(p["y"]) - (_player_y + 0.9)) < 2.1 or not is_coin
+		var z_hit: bool = (new_z >= -2.5 and prev_z <= 2.5)
+		if x_hit and y_hit and z_hit:
 			if is_coin:
 				var val: int = 2 if aura else 1
 				_coins_run += val
-				_score += float(val * 25)
 				_combo += 1
-				_combo_timer = 2.6
+				_combo_timer = 2.8
+				var mult: int = 1 + mini(4, int(floor(float(_combo) / 8.0)))
+				_score += float(val * 25 * mult)
+				if _combo == 8 or _combo == 16 or _combo == 24 or _combo == 32:
+					_show_pop("x%d COMBO STREAK!" % mult, UiTheme.COLOR_GOLD_LIGHT)
 				if _phase == "running":
-					_vehicle_charge = minf(100.0, _vehicle_charge + 6.5)
+					_vehicle_charge = minf(100.0, _vehicle_charge + 7.5)
 				AudioManager.play_coin(_combo)
-				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), float(p["z"])), Color("#ffd43b"), 4, 5.0)
+				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), new_z), Color("#ffd43b"), 4, 5.2)
 				n.visible = false
 				_coin_pool.append(n as MeshInstance3D)
 			else:
 				var pid: String = str(p["kind"])
-				_active_powerups[pid] = float(GameData.POWER_UPS[pid]["duration"])
+				var meta: Dictionary = GameData.POWER_UPS[pid]
+				_active_powerups[pid] = float(meta["duration"])
 				AudioManager.play_powerup()
-				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), float(p["z"])), GameData.POWER_UPS[pid]["color"], 10, 7.5)
-				_trigger_flash(GameData.POWER_UPS[pid]["color"], 0.18)
-				_show_dialogue("%s ACTIVATED!" % str(GameData.POWER_UPS[pid]["label"]))
-				n.visible = false
-				_powerup_pool.append(n)
+				_spawn_burst(Vector3(float(p["x"]), float(p["y"]), new_z), meta["color"] as Color, 12, 8.2)
+				_trigger_flash(meta["color"] as Color, 0.22)
+				if pid == "jetpack":
+					# Spawn rewarding high-altitude sky coin trails so flying feels epic!
+					_spawn_coin_arc(0, -32.0, 6, 5.2, 0.0)
+					_spawn_coin_arc(1, -56.0, 6, 5.2, 0.0)
+					_spawn_coin_arc(2, -80.0, 6, 5.2, 0.0)
+					_show_pop("JETPACK · FLYING HIGH!", UiTheme.COLOR_GOLD)
+				elif pid == "magnet":
+					_show_pop("MAGNET · COIN PULL!", Color("#f87171"))
+				elif pid == "shield":
+					_show_pop("SHIELD · PROTECTED!", UiTheme.COLOR_CYAN)
+				elif pid == "golden_aura":
+					_show_pop("2X GOLDEN AURA!", UiTheme.COLOR_GOLD_LIGHT)
+				elif pid == "super_nitro":
+					_show_pop("SUPER NITRO RUSH!", UiTheme.COLOR_ORANGE)
+				else:
+					_show_pop("%s ACTIVATED!" % str(meta["label"]), meta["color"] as Color)
+				_release_powerup(pid, n)
 			_pickups.remove_at(i)
-		elif float(p["z"]) > 14.0:
-			n.visible = false
+		elif new_z > 14.0:
 			if is_coin:
+				n.visible = false
 				_coin_pool.append(n as MeshInstance3D)
 			else:
-				_powerup_pool.append(n)
+				_release_powerup(str(p["kind"]), n)
 			_pickups.remove_at(i)
 
 
-func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: bool) -> void:
+func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: bool, jetpack: bool) -> void:
 	for i in range(_obstacles.size() - 1, -1, -1):
 		var o: Dictionary = _obstacles[i]
 		var kind: String = str(o["kind"])
 		var n: Node3D = o["node"] as Node3D
-		var spd_rel: float = _speed_ms if (kind == "barrier" or kind == "gate" or kind == "boost") else maxf(4.0, _speed_ms - float(o["speed"]))
-		o["z"] = float(o["z"]) + spd_rel * dt
-		n.position = Vector3(float(o["x"]), 0.0, float(o["z"]))
+		var prev_z: float = float(o["z"])
+		var spd_rel: float = _speed_ms if (kind == "barrier" or kind == "gate" or kind == "boost") else maxf(6.0, _speed_ms - float(o["speed"]))
+		var new_z: float = prev_z + spd_rel * dt
+		o["z"] = new_z
+		n.position = Vector3(float(o["x"]), 0.0, new_z)
 
 		if kind == "boost":
-			if absf(float(o["x"]) - _player_x) < 1.65 and absf(float(o["z"])) < 2.6:
-				_boost_timer = 2.2
-				_nitro = minf(100.0, _nitro + 25.0)
+			if absf(float(o["x"]) - _player_x) < 1.85 and new_z >= -2.8 and prev_z <= 2.8 and _player_y < 1.8:
+				_boost_timer = 2.4
+				_nitro = minf(100.0, _nitro + 30.0)
 				_score += 200.0
+				_combo += 2
+				_combo_timer = 2.8
 				AudioManager.play_boost()
+				_show_pop("TURBO BOOST! +200", UiTheme.COLOR_CYAN)
 				_spawn_burst(Vector3(_player_x, _player_y + 0.6, 0.0), Color("#38bdf8"), 10, 9.0)
 				_trigger_flash(Color("#38bdf8"), 0.22)
 				if OS.has_feature("mobile"):
 					Input.vibrate_handheld(35)
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
-			elif float(o["z"]) > 16.0:
+			elif new_z > 16.0:
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
 			continue
 
-		if bodyguards and float(o["z"]) > -11.0 and float(o["z"]) < 2.0:
-			_spawn_burst(Vector3(float(o["x"]), 1.0, float(o["z"])), Color("#f5c242"), 8, 8.0)
+		if bodyguards and new_z > -11.0 and new_z < 2.2:
+			_spawn_burst(Vector3(float(o["x"]), 1.0, new_z), Color("#f5c242"), 8, 8.0)
 			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
 			_score += 180.0
 			continue
 
-		if not bool(o["near"]) and float(o["z"]) > 2.2 and absf(float(o["x"]) - _player_x) < 3.6:
+		if not bool(o["near"]) and new_z > 2.6 and absf(float(o["x"]) - _player_x) < 3.5 and not jetpack:
 			o["near"] = true
 			_near_misses += 1
 			_score += 150.0
-			_nitro = minf(100.0, _nitro + 10.0)
+			_combo += 1
+			_combo_timer = 2.8
+			_nitro = minf(100.0, _nitro + 12.0)
+			if _phase == "running":
+				_vehicle_charge = minf(100.0, _vehicle_charge + 6.0)
+			_show_pop("CLOSE CALL! +150", UiTheme.COLOR_PLAY_GREEN_LIGHT)
 
-		var z_hit: float = 4.1 if kind == "bus" else 2.2
-		var hit_lane: bool = absf(float(o["x"]) - _player_x) < 1.38 and absf(float(o["z"])) < z_hit
+		# Swept Z-interval + accurate full-width hitboxes (eliminates tunneling/ghosting through cars!)
+		var z_hit: float = 4.55 if kind == "bus" else (2.65 if kind == "car" else 1.05)
+		var x_half: float = 1.82 if kind == "bus" else (1.68 if kind == "car" else 1.58)
+		var z_overlap: bool = (new_z >= -z_hit and prev_z <= z_hit)
+		var hit_lane: bool = absf(float(o["x"]) - _player_x) < x_half and z_overlap
 		var cleared: bool = false
-		if kind == "barrier" and _player_y > 0.95:
+		if jetpack and _player_y > 3.2:
+			cleared = true
+		elif kind == "barrier" and _player_y > 0.90:
 			cleared = true
 		elif kind == "gate" and _slide_timer > 0.0:
-			cleared = true
-		elif kind == "car" and _player_y > 1.35:
 			cleared = true
 
 		if hit_lane and not cleared:
 			if super_nitro:
-				_score += 150.0
-				_spawn_burst(Vector3(float(o["x"]), 1.0, float(o["z"])), Color("#38bdf8"), 10, 10.0)
+				_score += 180.0
+				_spawn_burst(Vector3(float(o["x"]), 1.0, new_z), Color("#38bdf8"), 10, 10.0)
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
 			elif shield:
 				_active_powerups.erase("shield")
-				_invuln_timer = 1.4
+				_invuln_timer = 1.0
 				_camera_trauma = 0.55
 				AudioManager.play_powerup()
+				_show_pop("SHIELD SAVED YOU!", UiTheme.COLOR_CYAN)
 				_spawn_burst(Vector3(_player_x, _player_y + 1.0, 0.0), Color("#38bdf8"), 12, 9.5)
 				_trigger_flash(Color("#38bdf8"), 0.30)
 				if OS.has_feature("mobile"):
 					Input.vibrate_handheld(55)
-				_show_dialogue(GameData.pick_dialogue("shield"))
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
-			elif _phase == "running" and (kind == "bus" or kind == "car") and _stumble_timer <= 0.0 and absf(float(o["x"]) - GameData.LANE_POSITIONS[_prev_lane]) > 1.0 and float(o["z"]) > -z_hit + 0.5 and _invuln_timer <= 0.0:
-				# Subway Surfers-style side-swipe stumble: bounce back to previous lane instead of instant death!
-				_lane = _prev_lane
-				_stumble_timer = 3.5
-				_invuln_timer = 0.65
-				_camera_trauma = 0.45
-				AudioManager.play_stumble()
-				_runner_action_timer = 0.48
-				_runner_cur_anim = ""
-				_play_runner_anim("stumble", 1.1)
-				_spawn_burst(Vector3(_player_x, _player_y + 1.0, 0.0), Color("#ffd43b"), 10, 7.5)
-				_trigger_flash(Color("#ff922b"), 0.30)
-				if OS.has_feature("mobile"):
-					Input.vibrate_handheld(45)
-				_show_dialogue("Whoa! Watch the side lane!")
 			elif _invuln_timer <= 0.0:
-				_hitstop_timer = 0.065
-				_camera_trauma = 0.95
-				_invuln_timer = 1.45
+				_hitstop_timer = 0.06
+				_camera_trauma = 0.92
+				_invuln_timer = 0.85
+				_combo = 0
 				_stumble_timer = 0.0
 				AudioManager.play_crash()
 				_spawn_burst(Vector3(_player_x, _player_y + 1.1, 0.0), Color("#ff4d4d"), 14, 11.0)
@@ -1642,18 +1827,27 @@ func _update_obstacles(dt: float, bodyguards: bool, shield: bool, super_nitro: b
 					_exit_driving()
 				elif _mode == "endless_rush" or _mode == "traffic_challenge":
 					_health -= 1
+					_show_pop("CRASH! HP %d/3" % maxi(0, _health), UiTheme.COLOR_RED)
 				else:
-					_speed_ms = maxf(18.0, _speed_ms * 0.55)
+					_speed_ms = maxf(16.0, _speed_ms * 0.55)
 				_release_obstacle(kind, n)
 				_obstacles.remove_at(i)
-		elif float(o["z"]) > 19.0:
+			else:
+				# Never smoothly ghost through an obstacle even during brief invuln — deflect out of lane!
+				var push_dir: float = -1.0 if float(o["x"]) > _player_x else 1.0
+				_player_x = clampf(_player_x + push_dir * 2.2, -GameData.ROAD_HALF_WIDTH + 1.2, GameData.ROAD_HALF_WIDTH - 1.2)
+				_spawn_burst(Vector3(float(o["x"]), 0.9, new_z), UiTheme.COLOR_ORANGE, 6, 7.0)
+		elif new_z > 20.0:
 			_release_obstacle(kind, n)
 			_obstacles.remove_at(i)
 
 
-func _update_camera(dt: float) -> void:
-	var target_pos := Vector3(_player_x * 0.68, 3.25, 6.9)
-	var look_pos := Vector3(_player_x * 0.45, 1.42, -16.0)
+func _update_camera(dt: float, jetpack: bool) -> void:
+	# Smooth altitude tracking so Sheru Bhai stays dead-center in view even when flying high on Jetpack!
+	var y_follow: float = _player_y * (0.94 if jetpack else 0.45)
+	var z_pull: float = 8.4 if jetpack else 6.9
+	var target_pos := Vector3(_player_x * 0.68, 3.25 + y_follow, z_pull)
+	var look_pos := Vector3(_player_x * 0.45, 1.42 + _player_y * (0.92 if jetpack else 0.42), -18.0 if jetpack else -16.0)
 	if _phase == "driving" and _camera_mode == 1:
 		target_pos = Vector3(_player_x, 1.5, -0.5)
 		look_pos = Vector3(_player_x, 1.2, -26.0)
@@ -1667,7 +1861,10 @@ func _update_camera(dt: float) -> void:
 		target_pos.x += (randf() - 0.5) * shake
 		target_pos.y += (randf() - 0.5) * shake
 	_camera.position = _camera.position.lerp(target_pos, 1.0 - exp(-9.5 * dt))
-	_camera.fov = lerpf(_camera.fov, 76.0 if (_is_nitro_active or _boost_timer > 0.0) else 64.0, 1.0 - exp(-6.5 * dt))
+	var target_fov: float = 64.0 + clampf((_speed_ms - 18.0) * 0.42, 0.0, 12.0)
+	if _is_nitro_active or _boost_timer > 0.0 or jetpack:
+		target_fov = maxf(target_fov, 76.0)
+	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-6.5 * dt))
 	_camera.look_at(look_pos, Vector3.UP)
 
 
@@ -1684,19 +1881,56 @@ func _update_hud() -> void:
 	_coins_lbl.text = "COINS %d" % _coins_run
 	_health_lbl.text = "HP %d/3" % maxi(0, _health)
 	_info_lbl.text = "%s  ·  %dm" % [str(GameData.BIOMES[_biome]["name"]), int(_distance)]
+	if _zone_lbl:
+		_zone_lbl.text = "ZONE %d · %s" % [_zone_idx + 1, _get_zone_name(_zone_idx)]
+	if _combo_panel and _combo_lbl:
+		if _combo >= 3:
+			var mult: int = 1 + mini(4, int(floor(float(_combo) / 8.0)))
+			_combo_panel.visible = true
+			_combo_lbl.text = "STREAK %d  ·  x%d" % [_combo, mult]
+		else:
+			_combo_panel.visible = false
+
 	if _phase == "driving":
 		_speed_lbl.text = "%d KM/H" % int(_speed_ms * 3.6)
+		_xp_label.text = "NITRO  %d%%" % int(_nitro)
 		_nitro_bar.value = _nitro
 		_fuel_bar.value = _fuel
 		_fuel_bar.visible = (_mode == "endless_rush")
+		var d_state: String = "drive_nitro" if _is_nitro_active else "drive_norm"
+		if _last_xp_hud_state != d_state:
+			_last_xp_hud_state = d_state
+			UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_ORANGE if _is_nitro_active else UiTheme.COLOR_CYAN, 14, 16, 8)
+			UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_ORANGE if _is_nitro_active else UiTheme.COLOR_GOLD, 13.0)
 	else:
-		_speed_lbl.text = "DRIVE READY!" if _vehicle_charge >= 100.0 else "VALET %d%%" % int(_vehicle_charge)
-		_nitro_bar.value = _vehicle_charge
+		var rdy: bool = (_mode == "free_roam" or _vehicle_charge >= 100.0)
+		_speed_lbl.text = "CAR READY!" if rdy else "CAR XP  %d%%" % int(_vehicle_charge)
+		_xp_label.text = "TAP GLOWING DRIVE BUTTON" if rdy else "COLLECT COINS TO UNLOCK DRIVE"
+		_nitro_bar.value = 100.0 if rdy else _vehicle_charge
 		_fuel_bar.visible = false
+		var r_state: String = "run_ready" if rdy else "run_charge"
+		if _last_xp_hud_state != r_state:
+			_last_xp_hud_state = r_state
+			_xp_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT if rdy else UiTheme.COLOR_CYAN)
+			UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_GOLD if rdy else UiTheme.COLOR_CYAN, 14, 16, 8)
+			UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_GOLD if rdy else UiTheme.COLOR_CYAN, 13.0)
+
 	var pu_parts: Array[String] = []
 	for k in _active_powerups.keys():
 		pu_parts.append("%s %.1fs" % [str(GameData.POWER_UPS[k]["label"]), float(_active_powerups[k])])
 	_powerup_lbl.text = "  ·  ".join(pu_parts)
+
+
+func _get_next_car_hint() -> String:
+	var coins_total: int = int(SaveManager.data["coins"])
+	for v in GameData.VEHICLES:
+		var vid: String = str(v["id"])
+		if not SaveManager.data["unlocked_vehicles"].has(vid):
+			var price: int = int(v["price"])
+			if coins_total >= price:
+				return "READY TO UNLOCK: %s!" % str(v["name"])
+			return "NEXT CAR: %s (%d more coins)" % [str(v["name"]), price - coins_total]
+	return "ALL SUPER CARS UNLOCKED!"
 
 
 func _check_completion() -> void:
@@ -1731,11 +1965,11 @@ func _check_completion() -> void:
 		AudioManager.set_driving_audio(false, 0.0, false)
 		var final_drift: int = int(_drift_score + _current_drift)
 		var final_score: int = int(_score) + final_drift
-		var bonus: int = 250 if won else int(_distance / 80.0) * 5
+		var bonus: int = 250 if won else int(_distance / 65.0) * 8
 		SaveManager.record_run(final_score, _coins_run + bonus, int(_distance), final_drift, _near_misses, _vehicles_entered, _mode == "street_race" and won)
 		if won:
 			AudioManager.play_victory()
 			_play_runner_anim("victory", 1.0)
-		_result_title.text = "ROYAL VICTORY" if won else "RUN COMPLETE"
-		_result_stats.text = "%s\nScore: %d  |  Distance: %dm\nCoins Earned: +%d" % [reason, final_score, int(_distance), _coins_run + bonus]
+		_result_title.text = "ROYAL VICTORY" if won else ("NEW BEST RUN!" if _announced_best else "RUN COMPLETE")
+		_result_stats.text = "%s\nScore: %d  |  Zone %d  |  %dm\nCoins Earned: +%d  |  Close Calls: %d\n%s" % [reason, final_score, _zone_idx + 1, int(_distance), _coins_run + bonus, _near_misses, _get_next_car_hint()]
 		_result_panel.visible = true

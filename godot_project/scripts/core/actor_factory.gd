@@ -150,17 +150,24 @@ static func _tint_glb_recursive(node: Node, paint_color: Color, skip_words: Arra
 
 static func build_sheru_bhai() -> Dictionary:
 	# Returns {root, arm_l, arm_r, leg_l, leg_r, tail, anim_player, is_custom}
-	var custom: Node3D = try_load_glb("res://assets/models/sheru_bhai.glb")
-	if custom:
-		var ap: AnimationPlayer = setup_lion_animations(custom)
-		return {"root": custom, "arm_l": null, "arm_r": null, "leg_l": null, "leg_r": null, "tail": null, "anim_player": ap, "is_custom": true}
-
 	var suit_id: String = str(SaveManager.data.get("selected_suit", "suit_white"))
 	var shade_id: String = str(SaveManager.data.get("selected_shades", "shade_aviator"))
 	var shoe_id: String = str(SaveManager.data.get("selected_sneakers", "shoe_gold"))
 	var suit_cfg: Dictionary = _find_catalog(GameData.SUITS, suit_id)
 	var shade_cfg: Dictionary = _find_catalog(GameData.SHADES, shade_id)
 	var shoe_cfg: Dictionary = _find_catalog(GameData.SNEAKERS, shoe_id)
+
+	var custom: Node3D = try_load_glb("res://assets/models/sheru_bhai.glb")
+	if custom:
+		var ap: AnimationPlayer = setup_lion_animations(custom)
+		if suit_id != "suit_white" or shade_id != "shade_aviator" or shoe_id != "shoe_gold":
+			tint_lion_style(
+				custom,
+				Color(str(suit_cfg.get("hex", "#ffffff"))),
+				Color(str(shade_cfg.get("hex", "#0c1018"))),
+				Color(str(shoe_cfg.get("hex", "#f5c242")))
+			)
+		return {"root": custom, "arm_l": null, "arm_r": null, "leg_l": null, "leg_r": null, "tail": null, "anim_player": ap, "is_custom": true}
 
 	var grp := Node3D.new()
 	var fur := StandardMaterial3D.new()
@@ -856,3 +863,249 @@ static func build_boost_pad() -> Node3D:
 	pad.position = Vector3(0.0, 0.03, 0.0)
 	grp.add_child(pad)
 	return grp
+
+
+static func tint_lion_style(root: Node3D, suit_col: Color, shade_col: Color, shoe_col: Color) -> void:
+	# Safely tints Sheru Bhai's suit, sunglasses, and sneakers even on custom sheru_bhai.glb!
+	if not root:
+		return
+	_tint_lion_recursive(root, suit_col, shade_col, shoe_col)
+
+
+static func _tint_lion_recursive(node: Node, suit_col: Color, shade_col: Color, shoe_col: Color) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		var lname: String = mi.name.to_lower()
+		if mi.mesh:
+			var sc: int = mi.mesh.get_surface_count()
+			for si in range(sc):
+				var base_mat: Material = mi.get_active_material(si)
+				if base_mat is StandardMaterial3D:
+					var sm: StandardMaterial3D = base_mat as StandardMaterial3D
+					var mname: String = sm.resource_name.to_lower()
+					var comb: String = lname + " " + mname
+					if comb.contains("glass") or comb.contains("shade") or comb.contains("sunglass") or comb.contains("lens") or comb.contains("visor"):
+						var dm_g: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dm_g.albedo_color = shade_col
+						dm_g.metallic = 0.85
+						dm_g.roughness = 0.10
+						dm_g.emission_enabled = true
+						dm_g.emission = shade_col
+						dm_g.emission_energy_multiplier = 0.45
+						mi.set_surface_override_material(si, dm_g)
+					elif comb.contains("shoe") or comb.contains("sneaker") or comb.contains("sole") or comb.contains("boot"):
+						var dm_s: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dm_s.albedo_color = shoe_col
+						dm_s.emission_enabled = true
+						dm_s.emission = shoe_col
+						dm_s.emission_energy_multiplier = 0.55
+						mi.set_surface_override_material(si, dm_s)
+					elif comb.contains("suit") or comb.contains("jacket") or comb.contains("coat") or comb.contains("blazer") or comb.contains("pant") or comb.contains("trouser") or comb.contains("vest") or comb.contains("torso"):
+						var dm_j: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dm_j.albedo_color = suit_col
+						dm_j.roughness = 0.34
+						mi.set_surface_override_material(si, dm_j)
+	for child in node.get_children():
+		_tint_lion_recursive(child, suit_col, shade_col, shoe_col)
+
+
+static func _make_glow_mat(col: Color, energy: float = 2.2, metal: float = 0.35) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.metallic = metal
+	mat.roughness = 0.22
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = energy
+	return mat
+
+
+static func build_powerup_mesh(pid: String) -> Node3D:
+	# Builds unmistakable, distinct 3D power-up shapes so players recognize every buff immediately!
+	var grp := Node3D.new()
+	var meta: Dictionary = GameData.POWER_UPS.get(pid, GameData.POWER_UPS["magnet"])
+	var main_col: Color = meta["color"] as Color
+	var main_mat: StandardMaterial3D = _make_glow_mat(main_col, 2.1, 0.45)
+	var white_mat: StandardMaterial3D = _make_glow_mat(Color("#f8fafc"), 1.6, 0.85)
+
+	# Glowing horizontal base ring for instant lane readability
+	var halo := MeshInstance3D.new()
+	var hm := TorusMesh.new()
+	hm.inner_radius = 0.72
+	hm.outer_radius = 0.86
+	halo.mesh = hm
+	halo.material_override = _make_glow_mat(main_col, 2.4, 0.2)
+	halo.rotation_degrees.x = 0.0
+	halo.position.y = -0.35
+	grp.add_child(halo)
+
+	if pid == "magnet":
+		# Classic U-Shaped Horseshoe Magnet (red body + silver poles!)
+		var red_m: StandardMaterial3D = _make_glow_mat(Color("#ef4444"), 1.9, 0.4)
+		var bar_b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.18, 0.28, 0.32)
+		bar_b.mesh = bm
+		bar_b.material_override = red_m
+		bar_b.position = Vector3(0.0, -0.38, 0.0)
+		grp.add_child(bar_b)
+		for sx in [-0.46, 0.46]:
+			var arm := MeshInstance3D.new()
+			var am := BoxMesh.new()
+			am.size = Vector3(0.28, 0.90, 0.32)
+			arm.mesh = am
+			arm.material_override = red_m
+			arm.position = Vector3(float(sx), 0.14, 0.0)
+			grp.add_child(arm)
+			var tip := MeshInstance3D.new()
+			var tm := BoxMesh.new()
+			tm.size = Vector3(0.30, 0.26, 0.34)
+			tip.mesh = tm
+			tip.material_override = white_mat
+			tip.position = Vector3(float(sx), 0.56, 0.0)
+			grp.add_child(tip)
+	elif pid == "shield":
+		# Luminous Cyan Energy Dome Shield + Vertical Ring
+		var shield_m: StandardMaterial3D = _make_glow_mat(Color("#38bdf8"), 2.4, 0.35)
+		var ring_v := MeshInstance3D.new()
+		var rv := TorusMesh.new()
+		rv.inner_radius = 0.52
+		rv.outer_radius = 0.68
+		rv.rings = 6
+		ring_v.mesh = rv
+		ring_v.material_override = shield_m
+		ring_v.rotation_degrees.x = 90.0
+		grp.add_child(ring_v)
+		var core := MeshInstance3D.new()
+		var cm := SphereMesh.new()
+		cm.radius = 0.38
+		cm.radial_segments = 10
+		cm.rings = 6
+		core.mesh = cm
+		core.material_override = white_mat
+		core.scale = Vector3(0.95, 1.15, 0.35)
+		grp.add_child(core)
+	elif pid == "jetpack":
+		# Twin-Thruster Golden Jetpack with glowing blue/orange flame nozzles!
+		var gold_m: StandardMaterial3D = _make_glow_mat(Color("#facc15"), 1.9, 0.85)
+		var flame_m: StandardMaterial3D = _make_glow_mat(Color("#38bdf8"), 3.2, 0.0)
+		var brace := MeshInstance3D.new()
+		var brm := BoxMesh.new()
+		brm.size = Vector3(0.86, 0.24, 0.26)
+		brace.mesh = brm
+		brace.material_override = white_mat
+		brace.position = Vector3(0.0, 0.16, 0.0)
+		grp.add_child(brace)
+		for sx in [-0.36, 0.36]:
+			var tank := MeshInstance3D.new()
+			var tkm := CylinderMesh.new()
+			tkm.top_radius = 0.22
+			tkm.bottom_radius = 0.24
+			tkm.height = 0.96
+			tank.mesh = tkm
+			tank.material_override = gold_m
+			tank.position = Vector3(float(sx), 0.12, 0.0)
+			grp.add_child(tank)
+			var nozzle := MeshInstance3D.new()
+			var nm := CylinderMesh.new()
+			nm.top_radius = 0.18
+			nm.bottom_radius = 0.04
+			nm.height = 0.52
+			nozzle.mesh = nm
+			nozzle.material_override = flame_m
+			nozzle.position = Vector3(float(sx), -0.58, 0.0)
+			grp.add_child(nozzle)
+	elif pid == "super_nitro":
+		# Angled Orange/Cyan Turbo Nitro Rocket Bottle
+		var body := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.26
+		bcm.bottom_radius = 0.30
+		bcm.height = 1.05
+		body.mesh = bcm
+		body.material_override = main_mat
+		body.rotation_degrees.z = -24.0
+		grp.add_child(body)
+		var cap := MeshInstance3D.new()
+		var cpm := CylinderMesh.new()
+		cpm.top_radius = 0.05
+		cpm.bottom_radius = 0.27
+		cpm.height = 0.42
+		cap.mesh = cpm
+		cap.material_override = white_mat
+		cap.position = Vector3(0.28, 0.64, 0.0)
+		cap.rotation_degrees.z = -24.0
+		grp.add_child(cap)
+		var jet := MeshInstance3D.new()
+		var jm := CylinderMesh.new()
+		jm.top_radius = 0.22
+		jm.bottom_radius = 0.03
+		jm.height = 0.56
+		jet.mesh = jm
+		jet.material_override = _make_glow_mat(Color("#38bdf8"), 3.2, 0.0)
+		jet.position = Vector3(-0.30, -0.66, 0.0)
+		jet.rotation_degrees.z = -24.0
+		grp.add_child(jet)
+	elif pid == "golden_aura":
+		# Radiant 2X Golden Crown + Orbiting Star Ring
+		var base := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.58
+		bm.bottom_radius = 0.48
+		bm.height = 0.32
+		bm.radial_segments = 8
+		base.mesh = bm
+		base.material_override = main_mat
+		base.position = Vector3(0.0, -0.05, 0.0)
+		grp.add_child(base)
+		for k in range(5):
+			var a: float = float(k) * TAU / 5.0
+			var spk := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.03
+			sm.bottom_radius = 0.14
+			sm.height = 0.52
+			spk.mesh = sm
+			spk.material_override = main_mat
+			spk.position = Vector3(cos(a) * 0.42, 0.32, sin(a) * 0.42)
+			grp.add_child(spk)
+	elif pid == "bodyguard":
+		# Sleek Silver/Gold Squad Badge Emblem
+		var plate := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.86, 0.96, 0.24)
+		plate.mesh = pm
+		plate.material_override = white_mat
+		plate.rotation_degrees.z = 45.0
+		grp.add_child(plate)
+		var bar_h := MeshInstance3D.new()
+		var bhm := BoxMesh.new()
+		bhm.size = Vector3(0.68, 0.22, 0.32)
+		bar_h.mesh = bhm
+		bar_h.material_override = _make_glow_mat(Color("#facc15"), 2.4, 0.8)
+		grp.add_child(bar_h)
+		var bar_v := MeshInstance3D.new()
+		var bvm := BoxMesh.new()
+		bvm.size = Vector3(0.22, 0.68, 0.32)
+		bar_v.mesh = bvm
+		bar_v.material_override = _make_glow_mat(Color("#facc15"), 2.4, 0.8)
+		grp.add_child(bar_v)
+	else:
+		# Royal Escape: Electric Purple Twin Speed Wings + Orb
+		var orb := MeshInstance3D.new()
+		var om := SphereMesh.new()
+		om.radius = 0.36
+		orb.mesh = om
+		orb.material_override = main_mat
+		grp.add_child(orb)
+		for sx in [-1.0, 1.0]:
+			var wing := MeshInstance3D.new()
+			var wm := BoxMesh.new()
+			wm.size = Vector3(0.68, 0.26, 0.14)
+			wing.mesh = wm
+			wing.material_override = white_mat
+			wing.position = Vector3(float(sx) * 0.54, 0.14, 0.0)
+			wing.rotation_degrees.z = float(sx) * 22.0
+			grp.add_child(wing)
+	return grp
+
