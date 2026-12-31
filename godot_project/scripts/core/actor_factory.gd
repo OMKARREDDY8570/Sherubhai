@@ -1144,83 +1144,89 @@ static func attach_hypercar_rear_detail(car_root: Node3D, add_flames: bool = tru
 		width_x = clampf(max_x * 1.92, 1.50, 2.35)
 
 	var carbon := StandardMaterial3D.new()
-	carbon.albedo_color = Color("#0f172a")
-	carbon.roughness = 0.34
-	carbon.metallic = 0.45
+	carbon.albedo_color = Color("#0b0f19")
+	carbon.roughness = 0.36
+	carbon.metallic = 0.48
 
 	var chrome := StandardMaterial3D.new()
-	chrome.albedo_color = Color("#e2e8f0")
-	chrome.metallic = 0.95
-	chrome.roughness = 0.14
+	chrome.albedo_color = Color("#cbd5e1")
+	chrome.metallic = 0.92
+	chrome.roughness = 0.16
 
 	var led_red := StandardMaterial3D.new()
-	led_red.albedo_color = Color("#ff2442")
+	led_red.albedo_color = Color("#dc2626")
 	led_red.emission_enabled = true
-	led_red.emission = Color("#ff1838")
-	led_red.emission_energy_multiplier = 3.2
+	led_red.emission = Color("#ef233c")
+	led_red.emission_energy_multiplier = 1.75
 
 	var led_inner := StandardMaterial3D.new()
-	led_inner.albedo_color = Color("#ffd1dc")
+	led_inner.albedo_color = Color("#fb7185")
 	led_inner.emission_enabled = true
-	led_inner.emission = Color("#ff4d6d")
-	led_inner.emission_energy_multiplier = 2.4
+	led_inner.emission = Color("#e11d48")
+	led_inner.emission_energy_multiplier = 1.55
 
-	# Sleek full-width Porsche/Hypercar LED lightbar
+	# Flush full-width rear LED taillight fascia tucked below the spoiler deck
 	var bar_bg := MeshInstance3D.new()
 	var bbm := BoxMesh.new()
-	bbm.size = Vector3(width_x * 0.78, 0.12, 0.08)
+	bbm.size = Vector3(width_x * 0.68, 0.12, 0.08)
 	bar_bg.mesh = bbm
 	bar_bg.material_override = carbon
-	bar_bg.position = Vector3(0.0, 0.88, max_z - 0.02)
+	bar_bg.position = Vector3(0.0, 0.64, max_z - 0.05)
 	kit.add_child(bar_bg)
 
 	var bar_led := MeshInstance3D.new()
 	var blm := BoxMesh.new()
-	blm.size = Vector3(width_x * 0.72, 0.055, 0.06)
+	blm.size = Vector3(width_x * 0.62, 0.045, 0.05)
 	bar_led.mesh = blm
 	bar_led.material_override = led_red
-	bar_led.position = Vector3(0.0, 0.88, max_z + 0.02)
+	bar_led.position = Vector3(0.0, 0.64, max_z - 0.01)
 	kit.add_child(bar_led)
 
-	# Side vertical taillight blades
+	# Side sculpted crimson taillight pods
 	for sx in [-1.0, 1.0]:
 		var blade := MeshInstance3D.new()
 		var bdm := BoxMesh.new()
-		bdm.size = Vector3(0.18, 0.14, 0.07)
+		bdm.size = Vector3(0.20, 0.095, 0.06)
 		blade.mesh = bdm
 		blade.material_override = led_inner
-		blade.position = Vector3(float(sx) * width_x * 0.34, 0.88, max_z + 0.015)
+		blade.position = Vector3(float(sx) * width_x * 0.28, 0.64, max_z - 0.01)
 		kit.add_child(blade)
 
-	# Aggressive lower rear diffuser + 4 aero strakes
+	# Aggressive lower rear diffuser + 4 aero strakes tucked flush
 	var diff := MeshInstance3D.new()
 	var dfm := BoxMesh.new()
-	dfm.size = Vector3(width_x * 0.76, 0.24, 0.12)
+	dfm.size = Vector3(width_x * 0.72, 0.20, 0.12)
 	diff.mesh = dfm
 	diff.material_override = carbon
-	diff.position = Vector3(0.0, 0.30, max_z - 0.02)
+	diff.position = Vector3(0.0, 0.28, max_z - 0.04)
 	kit.add_child(diff)
-	for fin_x in [-0.48, -0.18, 0.18, 0.48]:
+	for fin_x in [-0.46, -0.17, 0.17, 0.46]:
 		var fin := MeshInstance3D.new()
 		var fnm := BoxMesh.new()
-		fnm.size = Vector3(0.045, 0.26, 0.20)
+		fnm.size = Vector3(0.04, 0.21, 0.18)
 		fin.mesh = fnm
 		fin.material_override = carbon
-		fin.position = Vector3(float(fin_x) * (width_x / 1.92), 0.29, max_z + 0.02)
+		fin.position = Vector3(float(fin_x) * (width_x / 1.92), 0.27, max_z - 0.01)
 		kit.add_child(fin)
 
-	# Recessed rear license plate strip
+	# Recessed rear license plate with crisp dark frame
+	var plate_frame := MeshInstance3D.new()
+	var pfm := BoxMesh.new()
+	pfm.size = Vector3(0.58, 0.17, 0.045)
+	plate_frame.mesh = pfm
+	plate_frame.material_override = carbon
+	plate_frame.position = Vector3(0.0, 0.46, max_z - 0.02)
+	kit.add_child(plate_frame)
+
 	var plate := MeshInstance3D.new()
 	var plm := BoxMesh.new()
-	plm.size = Vector3(0.56, 0.15, 0.05)
+	plm.size = Vector3(0.50, 0.12, 0.04)
 	plate.mesh = plm
 	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color("#1e293b")
-	pmat.emission_enabled = true
-	pmat.emission = Color("#cbd5e1")
-	pmat.emission_energy_multiplier = 0.22
+	pmat.albedo_color = Color("#e2e8f0")
+	pmat.roughness = 0.42
 	plate.material_override = pmat
-	plate.position = Vector3(0.0, 0.56, max_z + 0.015)
+	plate.position = Vector3(0.0, 0.46, max_z - 0.005)
 	kit.add_child(plate)
 
 	# Twin chrome exhaust pipes + glowing blue/cyan/violet nitro jet cones
@@ -1241,17 +1247,17 @@ static func attach_hypercar_rear_detail(car_root: Node3D, add_flames: bool = tru
 	flame_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	for sx in [-1.0, 1.0]:
-		var ex_x: float = float(sx) * 0.34
+		var ex_x: float = float(sx) * 0.32
 		var pipe := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
-		pm.top_radius = 0.075
-		pm.bottom_radius = 0.085
-		pm.height = 0.16
+		pm.top_radius = 0.072
+		pm.bottom_radius = 0.080
+		pm.height = 0.14
 		pm.radial_segments = 12
 		pipe.mesh = pm
 		pipe.material_override = chrome
 		pipe.rotation_degrees.x = 90.0
-		pipe.position = Vector3(ex_x, 0.31, max_z + 0.06)
+		pipe.position = Vector3(ex_x, 0.29, max_z + 0.02)
 		kit.add_child(pipe)
 
 		if add_flames:

@@ -313,8 +313,8 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 
 	# Art Deco promenade seawall parapet on left (visible when ocean is active)
 	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color("#ece4d4")
-	wall_mat.roughness = 0.78
+	wall_mat.albedo_color = Color("#b2a99c")
+	wall_mat.roughness = 0.84
 	_seawall = MeshInstance3D.new()
 	var wlm := BoxMesh.new()
 	wlm.size = Vector3(0.66, 0.96, 320.0)
@@ -566,8 +566,6 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 		flag_pole_m.top_radius = 0.055
 		flag_pole_m.bottom_radius = 0.075
 		flag_pole_m.height = 6.2
-		var penn_mesh := BoxMesh.new()
-		penn_mesh.size = Vector3(0.55, 0.62, 0.06)
 
 		for side in [-1.0, 1.0]:
 			var s_f: float = float(side)
@@ -617,19 +615,52 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 				sb_mi.position = Vector3(s_f * (GameData.ROAD_HALF_WIDTH + 0.62), 0.46, -6.0 - float(si) * 13.2)
 				root.add_child(sb_mi)
 
-		# Overhead colorful festival pennant bunting arching across the street (GRID Legends vibe!)
+		# Overhead festival pennant bunting suspended on two poles + sagging steel wire
 		if i % 2 == 1:
+			var span_x: float = GameData.ROAD_HALF_WIDTH + 1.4
+			var wire_z: float = -18.0
+			var anchor_y: float = 7.75
+			for side_b in [-1.0, 1.0]:
+				var b_pole := MeshInstance3D.new()
+				var bpm := CylinderMesh.new()
+				bpm.top_radius = 0.055
+				bpm.bottom_radius = 0.085
+				bpm.height = anchor_y + 0.1
+				b_pole.mesh = bpm
+				b_pole.material_override = pole_mat
+				b_pole.position = Vector3(float(side_b) * span_x, anchor_y * 0.5, wire_z)
+				root.add_child(b_pole)
 			var count_p: int = 11
-			for pi in range(count_p):
-				var t: float = float(pi) / float(count_p - 1)
-				var px: float = lerpf(-GameData.ROAD_HALF_WIDTH - 1.2, GameData.ROAD_HALF_WIDTH + 1.2, t)
-				var sag: float = sin(t * PI) * 1.15
-				var pm := MeshInstance3D.new()
-				pm.mesh = penn_mesh
-				pm.material_override = banner_mats[pi % banner_mats.size()]
-				pm.position = Vector3(px, 7.6 - sag, -18.0)
-				pm.rotation_degrees.z = 45.0
-				root.add_child(pm)
+			var prev_pt := Vector3(-span_x, anchor_y, wire_z)
+			for pi in range(count_p + 1):
+				var t: float = float(pi) / float(count_p)
+				var px: float = lerpf(-span_x, span_x, t)
+				var sag: float = sin(t * PI) * 1.10
+				var cur_pt := Vector3(px, anchor_y - sag, wire_z)
+				if pi > 0:
+					var seg_vec: Vector3 = cur_pt - prev_pt
+					var seg_len: float = seg_vec.length()
+					var wire := MeshInstance3D.new()
+					var wm_c := BoxMesh.new()
+					wm_c.size = Vector3(seg_len + 0.04, 0.045, 0.045)
+					wire.mesh = wm_c
+					wire.material_override = pole_mat
+					wire.position = (prev_pt + cur_pt) * 0.5
+					wire.rotation.z = atan2(seg_vec.y, seg_vec.x)
+					root.add_child(wire)
+				if pi > 0 and pi < count_p:
+					var pm := MeshInstance3D.new()
+					var tri_m := CylinderMesh.new()
+					tri_m.top_radius = 0.28
+					tri_m.bottom_radius = 0.015
+					tri_m.height = 0.64
+					tri_m.radial_segments = 4
+					pm.mesh = tri_m
+					pm.material_override = banner_mats[pi % banner_mats.size()]
+					pm.scale = Vector3(1.0, 1.0, 0.14)
+					pm.position = Vector3(px, cur_pt.y - 0.34, wire_z)
+					root.add_child(pm)
+				prev_pt = cur_pt
 
 		# Sleek modern illuminated overhead highway gantry every other chunk
 		var gantry_grp := Node3D.new()

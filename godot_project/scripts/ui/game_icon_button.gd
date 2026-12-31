@@ -270,6 +270,36 @@ func _draw() -> void:
 				Vector2(c.x + r * 0.66, c.y - r * 0.44),
 			])
 			draw_polyline(pts, icon_col, lw * 1.05, true)
+		"missions":
+			# Sleek checklist / quest card icon
+			draw_rect(Rect2(c.x - r * 0.62, c.y - r * 0.72, r * 1.24, r * 1.44), Color(icon_col.r, icon_col.g, icon_col.b, 0.18), true)
+			draw_rect(Rect2(c.x - r * 0.62, c.y - r * 0.72, r * 1.24, r * 1.44), icon_col, false, lw * 0.74)
+			for row_i in range(3):
+				var ry: float = c.y - r * 0.34 + float(row_i) * r * 0.36
+				draw_circle(Vector2(c.x - r * 0.32, ry), r * 0.10, icon_col)
+				draw_line(Vector2(c.x - r * 0.08, ry), Vector2(c.x + r * 0.38, ry), icon_col, lw * 0.72, true)
+		"calendar":
+			draw_rect(Rect2(c.x - r * 0.68, c.y - r * 0.54, r * 1.36, r * 1.22), Color(icon_col.r, icon_col.g, icon_col.b, 0.16), true)
+			draw_rect(Rect2(c.x - r * 0.68, c.y - r * 0.54, r * 1.36, r * 1.22), icon_col, false, lw * 0.74)
+			draw_line(Vector2(c.x - r * 0.68, c.y - r * 0.12), Vector2(c.x + r * 0.68, c.y - r * 0.12), icon_col, lw * 0.72, true)
+			draw_line(Vector2(c.x - r * 0.34, c.y - r * 0.78), Vector2(c.x - r * 0.34, c.y - r * 0.42), icon_col, lw * 0.85, true)
+			draw_line(Vector2(c.x + r * 0.34, c.y - r * 0.78), Vector2(c.x + r * 0.34, c.y - r * 0.42), icon_col, lw * 0.85, true)
+			for gi in range(2):
+				for gj in range(3):
+					draw_circle(Vector2(c.x - r * 0.34 + float(gj) * r * 0.34, c.y + r * 0.18 + float(gi) * r * 0.28), r * 0.09, icon_col)
+		"user":
+			draw_circle(Vector2(c.x, c.y - r * 0.34), r * 0.32, icon_col)
+			draw_arc(Vector2(c.x, c.y + r * 0.62), r * 0.54, PI * 1.12, PI * 1.88, 20, icon_col, lw * 0.90, true)
+		"close":
+			draw_line(Vector2(c.x - r * 0.52, c.y - r * 0.52), Vector2(c.x + r * 0.52, c.y + r * 0.52), icon_col, lw * 1.0, true)
+			draw_line(Vector2(c.x + r * 0.52, c.y - r * 0.52), Vector2(c.x - r * 0.52, c.y + r * 0.52), icon_col, lw * 1.0, true)
+		"star":
+			var spts := PackedVector2Array()
+			for k in range(10):
+				var sa: float = -PI * 0.5 + float(k) * PI / 5.0
+				var sr: float = r * (0.82 if k % 2 == 0 else 0.36)
+				spts.append(Vector2(c.x + cos(sa) * sr, c.y + sin(sa) * sr))
+			draw_colored_polygon(spts, icon_col)
 
 	if sub_label != "":
 		var fnt: Font = get_theme_default_font()
