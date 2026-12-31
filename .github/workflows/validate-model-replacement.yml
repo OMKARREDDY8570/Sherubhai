@@ -1,0 +1,114 @@
+name: Validate model replacement PR
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-model-replacement:
+    name: Validate model replacement
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout proposed PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check that this PR only replaces existing GLB models
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import sys
+
+          base = os.environ["BASE_SHA"]
+          head = os.environ["HEAD_SHA"]
+
+          raw = subprocess.check_output([
+              "git", "diff", "--name-status", "--no-renames", base, head
+          ], text=True)
+          changes = [line.split("\\t", 1) for line in raw.splitlines() if line.strip()]
+
+          if not changes:
+              sys.exit("FAIL: No changed files found.")
+
+          errors = []
+          checked = []
+
+          for item in changes:
+              if len(item) != 2:
+                  errors.append(f"Unrecognized diff entry: {item}")
+                  continue
+
+              status, path_text = item
+              path = pathlib.Path(path_text)
+              normalized = path_text.replace("\\\\", "/")
+
+              if status != "M":
+                  errors.append(
+                      f"{status} {path_text}: only modifications to existing models are allowed; "
+                      "adding, deleting, or renaming files is not allowed."
+                  )
+                  continue
+
+              if not normalized.startswith("godot_project/assets/models/"):
+                  errors.append(f"{path_text}: changes outside the models folder are not allowed.")
+                  continue
+
+              if path.suffix.lower() != ".glb":
+                  errors.append(f"{path_text}: only .glb model files may be replaced.")
+                  continue
+
+              if not path.is_file():
+                  errors.append(f"{path_text}: replacement file is missing from the PR checkout.")
+                  continue
+
+              size = path.stat().st_size
+              if size == 0:
+                  errors.append(f"{path_text}: file is empty.")
+                  continue
+              if size > 25 * 1024 * 1024:
+                  errors.append(f"{path_text}: {size / (1024 * 1024):.1f} MiB exceeds the 25 MiB limit.")
+                  continue
+
+              with path.open("rb") as f:
+                  header = f.read(12)
+
+              if len(header) != 12 or header[:4] != b"glTF":
+                  errors.append(f"{path_text}: invalid GLB header (expected glTF binary).")
+                  continue
+
+              version = int.from_bytes(header[4:8], "little")
+              declared_length = int.from_bytes(header[8:12], "little")
+
+              if version != 2:
+                  errors.append(f"{path_text}: GLB version {version} is not supported; expected version 2.")
+                  continue
+              if declared_length != size:
+                  errors.append(
+                      f"{path_text}: GLB header length ({declared_length}) does not match file size ({size})."
+                  )
+                  continue
+
+              checked.append((path_text, size))
+
+          if errors:
+              print("Model replacement validation failed:")
+              for error in errors:
+                  print(f" - {error}")
+              sys.exit(1)
+
+          print("Validated replacement model(s):")
+          for path_text, size in checked:
+              print(f" - {path_text} ({size / (1024 * 1024):.2f} MiB)")
+          print("PASS: This PR only modifies existing GLB model files.")
+          PY
