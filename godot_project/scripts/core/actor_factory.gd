@@ -1109,3 +1109,181 @@ static func build_powerup_mesh(pid: String) -> Node3D:
 			grp.add_child(wing)
 	return grp
 
+
+static func attach_hypercar_rear_detail(car_root: Node3D, add_flames: bool = true) -> Array[MeshInstance3D]:
+	# Bolts motorsport rear fascia details onto custom GLB cars (LED lightbar, diffuser fins,
+	# chrome twin exhausts, rear plate, and animated electric blue-violet nitro flames).
+	var flames: Array[MeshInstance3D] = []
+	if not car_root or car_root.has_node("HyperRearKit"):
+		return flames
+	var kit := Node3D.new()
+	kit.name = "HyperRearKit"
+	# Measure car rear bounds roughly using node hierarchy AABBs
+	var max_z: float = 2.08
+	var width_x: float = 1.92
+	var best_z: float = -999.0
+	var max_x: float = 0.0
+	var stack: Array[Node] = [car_root]
+	while stack.size() > 0:
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh:
+				var ab: AABB = mi.get_aabb()
+				var end_z: float = ab.position.z + ab.size.z + mi.position.z
+				if end_z > best_z and end_z < 3.6:
+					best_z = end_z
+				var half_w: float = maxf(absf(ab.position.x), absf(ab.position.x + ab.size.x))
+				if half_w > max_x and half_w < 1.8:
+					max_x = half_w
+		for ch in cur.get_children():
+			stack.append(ch)
+	if best_z > 1.0:
+		max_z = best_z
+	if max_x > 0.6:
+		width_x = clampf(max_x * 1.92, 1.50, 2.35)
+
+	var carbon := StandardMaterial3D.new()
+	carbon.albedo_color = Color("#0f172a")
+	carbon.roughness = 0.34
+	carbon.metallic = 0.45
+
+	var chrome := StandardMaterial3D.new()
+	chrome.albedo_color = Color("#e2e8f0")
+	chrome.metallic = 0.95
+	chrome.roughness = 0.14
+
+	var led_red := StandardMaterial3D.new()
+	led_red.albedo_color = Color("#ff2442")
+	led_red.emission_enabled = true
+	led_red.emission = Color("#ff1838")
+	led_red.emission_energy_multiplier = 3.2
+
+	var led_inner := StandardMaterial3D.new()
+	led_inner.albedo_color = Color("#ffd1dc")
+	led_inner.emission_enabled = true
+	led_inner.emission = Color("#ff4d6d")
+	led_inner.emission_energy_multiplier = 2.4
+
+	# Sleek full-width Porsche/Hypercar LED lightbar
+	var bar_bg := MeshInstance3D.new()
+	var bbm := BoxMesh.new()
+	bbm.size = Vector3(width_x * 0.78, 0.12, 0.08)
+	bar_bg.mesh = bbm
+	bar_bg.material_override = carbon
+	bar_bg.position = Vector3(0.0, 0.88, max_z - 0.02)
+	kit.add_child(bar_bg)
+
+	var bar_led := MeshInstance3D.new()
+	var blm := BoxMesh.new()
+	blm.size = Vector3(width_x * 0.72, 0.055, 0.06)
+	bar_led.mesh = blm
+	bar_led.material_override = led_red
+	bar_led.position = Vector3(0.0, 0.88, max_z + 0.02)
+	kit.add_child(bar_led)
+
+	# Side vertical taillight blades
+	for sx in [-1.0, 1.0]:
+		var blade := MeshInstance3D.new()
+		var bdm := BoxMesh.new()
+		bdm.size = Vector3(0.18, 0.14, 0.07)
+		blade.mesh = bdm
+		blade.material_override = led_inner
+		blade.position = Vector3(float(sx) * width_x * 0.34, 0.88, max_z + 0.015)
+		kit.add_child(blade)
+
+	# Aggressive lower rear diffuser + 4 aero strakes
+	var diff := MeshInstance3D.new()
+	var dfm := BoxMesh.new()
+	dfm.size = Vector3(width_x * 0.76, 0.24, 0.12)
+	diff.mesh = dfm
+	diff.material_override = carbon
+	diff.position = Vector3(0.0, 0.30, max_z - 0.02)
+	kit.add_child(diff)
+	for fin_x in [-0.48, -0.18, 0.18, 0.48]:
+		var fin := MeshInstance3D.new()
+		var fnm := BoxMesh.new()
+		fnm.size = Vector3(0.045, 0.26, 0.20)
+		fin.mesh = fnm
+		fin.material_override = carbon
+		fin.position = Vector3(float(fin_x) * (width_x / 1.92), 0.29, max_z + 0.02)
+		kit.add_child(fin)
+
+	# Recessed rear license plate strip
+	var plate := MeshInstance3D.new()
+	var plm := BoxMesh.new()
+	plm.size = Vector3(0.56, 0.15, 0.05)
+	plate.mesh = plm
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color("#1e293b")
+	pmat.emission_enabled = true
+	pmat.emission = Color("#cbd5e1")
+	pmat.emission_energy_multiplier = 0.22
+	plate.material_override = pmat
+	plate.position = Vector3(0.0, 0.56, max_z + 0.015)
+	kit.add_child(plate)
+
+	# Twin chrome exhaust pipes + glowing blue/cyan/violet nitro jet cones
+	var flame_outer_mat := StandardMaterial3D.new()
+	flame_outer_mat.albedo_color = Color(0.18, 0.65, 1.0, 0.85)
+	flame_outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_outer_mat.emission_enabled = true
+	flame_outer_mat.emission = Color("#38bdf8")
+	flame_outer_mat.emission_energy_multiplier = 4.2
+	flame_outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var flame_core_mat := StandardMaterial3D.new()
+	flame_core_mat.albedo_color = Color(0.76, 0.45, 1.0, 0.96)
+	flame_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_core_mat.emission_enabled = true
+	flame_core_mat.emission = Color("#c084fc")
+	flame_core_mat.emission_energy_multiplier = 4.8
+	flame_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	for sx in [-1.0, 1.0]:
+		var ex_x: float = float(sx) * 0.34
+		var pipe := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.075
+		pm.bottom_radius = 0.085
+		pm.height = 0.16
+		pm.radial_segments = 12
+		pipe.mesh = pm
+		pipe.material_override = chrome
+		pipe.rotation_degrees.x = 90.0
+		pipe.position = Vector3(ex_x, 0.31, max_z + 0.06)
+		kit.add_child(pipe)
+
+		if add_flames:
+			var f_outer := MeshInstance3D.new()
+			var fom := CylinderMesh.new()
+			fom.top_radius = 0.015
+			fom.bottom_radius = 0.115
+			fom.height = 1.65
+			fom.radial_segments = 12
+			f_outer.mesh = fom
+			f_outer.material_override = flame_outer_mat
+			f_outer.rotation_degrees.x = 90.0
+			f_outer.position = Vector3(ex_x, 0.31, max_z + 0.94)
+			f_outer.visible = false
+			kit.add_child(f_outer)
+			flames.append(f_outer)
+
+			var f_core := MeshInstance3D.new()
+			var fcm := CylinderMesh.new()
+			fcm.top_radius = 0.01
+			fcm.bottom_radius = 0.065
+			fcm.height = 1.15
+			fcm.radial_segments = 10
+			f_core.mesh = fcm
+			f_core.material_override = flame_core_mat
+			f_core.rotation_degrees.x = 90.0
+			f_core.position = Vector3(ex_x, 0.31, max_z + 0.68)
+			f_core.visible = false
+			kit.add_child(f_core)
+			flames.append(f_core)
+
+	car_root.add_child(kit)
+	return flames
+
+

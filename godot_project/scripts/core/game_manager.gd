@@ -149,6 +149,8 @@ var _powerup_lbl: Label
 var _hybrid_btn: GameIconButton
 var _xp_label: Label
 var _xp_glow_panel: PanelContainer
+var _speed_dial: SpeedDial
+var _speed_fx: SpeedFxOverlay
 var _sound_btn: GameIconButton
 var _touch_layer: Control
 var _left_btn: GameIconButton
@@ -386,6 +388,9 @@ func _setup_actors() -> void:
 			ActorFactory.tint_glb_body(custom_car, Color(paint_hex))
 		_vehicle_node = custom_car
 		_vehicle_anim = ActorFactory.setup_vehicle_drive_anim(custom_car, true)
+		var kit_flames: Array[MeshInstance3D] = ActorFactory.attach_hypercar_rear_detail(custom_car, true)
+		for kf in kit_flames:
+			_vehicle_flames.append(kf)
 		_vehicle_is_custom = true
 	else:
 		var built: Dictionary = ActorFactory.build_stylized_car(Color(paint_hex), Color(paint_hex), true, _mat_glass, _mat_tire, _mat_rim, _mat_tail, _mat_head, _mat_trim, _mesh_wheel, _mesh_rim)
@@ -452,6 +457,12 @@ func _setup_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(root)
+
+	# Fullscreen lightweight Rain / Nitro Speed-Line Overlay (GRID Legends / Asphalt feel)
+	_speed_fx = SpeedFxOverlay.new()
+	_speed_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_speed_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_speed_fx)
 
 	# Top-Left Compact Score + Zone + Live Combo Badge
 	var tl_wrap := VBoxContainer.new()
@@ -542,11 +553,17 @@ func _setup_hud() -> void:
 
 	# Bottom-Center Dialogue, Active Power-Up Indicator & Glowing Car XP / Speedometer Gauge
 	var bc := VBoxContainer.new()
-	bc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bc.position = Vector2(-178, -138)
-	bc.custom_minimum_size = Vector2(356, 124)
+	bc.anchor_left = 0.5
+	bc.anchor_right = 0.5
+	bc.anchor_top = 1.0
+	bc.anchor_bottom = 1.0
+	bc.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bc.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bc.offset_left = -180.0
+	bc.offset_right = 180.0
+	bc.offset_bottom = -12.0
 	bc.alignment = BoxContainer.ALIGNMENT_END
-	bc.add_theme_constant_override("separation", 5)
+	bc.add_theme_constant_override("separation", 6)
 	bc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bc)
 
@@ -566,41 +583,51 @@ func _setup_hud() -> void:
 	_powerup_lbl.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
 	bc.add_child(_powerup_lbl)
 
+	# Iconic curved motorsport tachometer & Car-XP arc dial (GRID Legends / Real Racing style)
+	_speed_dial = SpeedDial.new()
+	_speed_dial.custom_minimum_size = Vector2(132, 132)
+	_speed_dial.size = Vector2(132, 132)
+	_speed_dial.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_speed_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bc.add_child(_speed_dial)
+
+	# Minimal hidden legacy bar container kept purely for endless_rush fuel strip
 	_xp_glow_panel = PanelContainer.new()
-	UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_CYAN, 14, 16, 8)
+	_xp_glow_panel.visible = false
+	UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_CYAN, 14, 14, 6)
 	bc.add_child(_xp_glow_panel)
 	var gv := VBoxContainer.new()
-	gv.add_theme_constant_override("separation", 4)
+	gv.add_theme_constant_override("separation", 3)
 	_xp_glow_panel.add_child(gv)
 	_speed_lbl = Label.new()
-	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_speed_lbl.add_theme_font_size_override("font_size", 19)
-	_speed_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	_speed_lbl.visible = false
 	gv.add_child(_speed_lbl)
 	_xp_label = Label.new()
 	_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_xp_label.add_theme_font_size_override("font_size", 11)
-	_xp_label.add_theme_color_override("font_color", UiTheme.COLOR_CYAN)
+	_xp_label.add_theme_font_size_override("font_size", 10)
+	_xp_label.add_theme_color_override("font_color", UiTheme.COLOR_PLAY_GREEN_LIGHT)
+	_xp_label.text = "FUEL"
 	gv.add_child(_xp_label)
 	_nitro_bar = ProgressBar.new()
+	_nitro_bar.visible = false
 	_nitro_bar.max_value = 100.0
-	_nitro_bar.custom_minimum_size = Vector2(268, 13)
-	UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_CYAN, 13.0)
 	gv.add_child(_nitro_bar)
 	_fuel_bar = ProgressBar.new()
 	_fuel_bar.max_value = 100.0
-	_fuel_bar.custom_minimum_size = Vector2(268, 9)
-	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_PLAY_GREEN_LIGHT, 9.0)
+	_fuel_bar.custom_minimum_size = Vector2(148, 7)
+	UiTheme.style_progress_bar(_fuel_bar, UiTheme.COLOR_PLAY_GREEN_LIGHT, 7.0)
 	gv.add_child(_fuel_bar)
 
-	# Mobile Circular Vector-Icon Controls (spacious, resizable, draggable!)
+	# Clean transparent crisp white motorsport chevrons (Asphalt / GRID Legends style!)
 	_touch_layer = Control.new()
 	_touch_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_touch_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_touch_layer.visible = bool(SaveManager.data["settings"]["touch_controls"])
 	root.add_child(_touch_layer)
 
-	_left_btn = UiTheme.make_icon_button("left", Vector2(98, 98), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.78), true)
+	_left_btn = UiTheme.make_icon_button("left", Vector2(102, 102), Color.WHITE, "", Color(0.02, 0.04, 0.09, 0.24), true)
+	var left_sb: StyleBoxFlat = UiTheme.make_sleek_box(Color(1.0, 1.0, 1.0, 0.08), Color(1.0, 1.0, 1.0, 0.36), 51, 2, 4, 4, 8, 0.20)
+	_left_btn.add_theme_stylebox_override("normal", left_sb)
 	_left_btn.button_down.connect(func():
 		if _editing_controls or _paused or _finished:
 			return
@@ -613,7 +640,9 @@ func _setup_hud() -> void:
 	_left_btn.gui_input.connect(func(ev: InputEvent): _on_ctrl_drag_input(ev, "left", _left_btn))
 	_touch_layer.add_child(_left_btn)
 
-	_right_btn = UiTheme.make_icon_button("right", Vector2(98, 98), UiTheme.COLOR_GOLD, "", Color(0.08, 0.16, 0.30, 0.78), true)
+	_right_btn = UiTheme.make_icon_button("right", Vector2(102, 102), Color.WHITE, "", Color(0.02, 0.04, 0.09, 0.24), true)
+	var right_sb: StyleBoxFlat = UiTheme.make_sleek_box(Color(1.0, 1.0, 1.0, 0.08), Color(1.0, 1.0, 1.0, 0.36), 51, 2, 4, 4, 8, 0.20)
+	_right_btn.add_theme_stylebox_override("normal", right_sb)
 	_right_btn.button_down.connect(func():
 		if _editing_controls or _paused or _finished:
 			return
@@ -1507,10 +1536,18 @@ func _step_driving(dt: float, super_nitro: bool) -> void:
 	else:
 		for w in _vehicle_wheels:
 			w.rotation.x -= _speed_ms * dt * 2.6
-		for fl in _vehicle_flames:
-			fl.visible = _is_nitro_active
-			if _is_nitro_active:
-				fl.scale.y = 0.85 + randf() * 0.45
+	# Animate electric blue-violet nitro flames on BOTH custom GLB and fallback supercars!
+	for fl in _vehicle_flames:
+		fl.visible = _is_nitro_active
+		if _is_nitro_active:
+			fl.scale.y = 0.85 + randf() * 0.55
+			fl.scale.x = 0.90 + randf() * 0.25
+			fl.scale.z = fl.scale.x
+
+	if _speed_fx:
+		var spd_fx_i: float = 0.95 if _is_nitro_active else clampf((_speed_ms - 30.0) / 36.0, 0.0, 0.55)
+		var rain_fx_i: float = 1.0 if _weather == "monsoon" else 0.0
+		_speed_fx.tick(dt, spd_fx_i, rain_fx_i)
 
 	var rpm: float = clampf(_speed_ms / maxf(1.0, top_ms), 0.2, 1.0)
 	AudioManager.set_driving_audio(true, rpm, _is_nitro_active)
@@ -1892,28 +1929,27 @@ func _update_hud() -> void:
 			_combo_panel.visible = false
 
 	if _phase == "driving":
-		_speed_lbl.text = "%d KM/H" % int(_speed_ms * 3.6)
-		_xp_label.text = "NITRO  %d%%" % int(_nitro)
-		_nitro_bar.value = _nitro
+		_xp_glow_panel.visible = (_mode == "endless_rush")
 		_fuel_bar.value = _fuel
 		_fuel_bar.visible = (_mode == "endless_rush")
-		var d_state: String = "drive_nitro" if _is_nitro_active else "drive_norm"
-		if _last_xp_hud_state != d_state:
-			_last_xp_hud_state = d_state
-			UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_ORANGE if _is_nitro_active else UiTheme.COLOR_CYAN, 14, 16, 8)
-			UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_ORANGE if _is_nitro_active else UiTheme.COLOR_GOLD, 13.0)
+		if _speed_dial:
+			_speed_dial.is_driving = true
+			_speed_dial.speed_kmh = _speed_ms * 3.6
+			_speed_dial.nitro_pct = _nitro
+			_speed_dial.nitro_active = _is_nitro_active
+			_speed_dial.queue_redraw()
 	else:
 		var rdy: bool = (_mode == "free_roam" or _vehicle_charge >= 100.0)
-		_speed_lbl.text = "CAR READY!" if rdy else "CAR XP  %d%%" % int(_vehicle_charge)
-		_xp_label.text = "TAP GLOWING DRIVE BUTTON" if rdy else "COLLECT COINS TO UNLOCK DRIVE"
-		_nitro_bar.value = 100.0 if rdy else _vehicle_charge
+		_xp_glow_panel.visible = false
 		_fuel_bar.visible = false
-		var r_state: String = "run_ready" if rdy else "run_charge"
-		if _last_xp_hud_state != r_state:
-			_last_xp_hud_state = r_state
-			_xp_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT if rdy else UiTheme.COLOR_CYAN)
-			UiTheme.style_hud_panel(_xp_glow_panel, UiTheme.COLOR_GOLD if rdy else UiTheme.COLOR_CYAN, 14, 16, 8)
-			UiTheme.style_progress_bar(_nitro_bar, UiTheme.COLOR_GOLD if rdy else UiTheme.COLOR_CYAN, 13.0)
+		if _speed_dial:
+			_speed_dial.is_driving = false
+			_speed_dial.xp_pct = _vehicle_charge
+			_speed_dial.car_ready = rdy
+			_speed_dial.queue_redraw()
+		if _speed_fx:
+			var rain_run: float = 0.85 if _weather == "monsoon" else 0.0
+			_speed_fx.tick(0.016, 0.35 if _active_powerups.has("jetpack") else 0.0, rain_run)
 
 	var pu_parts: Array[String] = []
 	for k in _active_powerups.keys():

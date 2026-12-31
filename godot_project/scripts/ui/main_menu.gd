@@ -364,6 +364,7 @@ func _spawn_car_by_id(vid: String) -> void:
 	var custom: Node3D = ActorFactory.try_load_glb("res://assets/models/%s.glb" % vid)
 	if custom:
 		ActorFactory.setup_vehicle_drive_anim(custom, false)
+		ActorFactory.attach_hypercar_rear_detail(custom, false)
 		if paint_hex.to_lower() != default_hex.to_lower():
 			ActorFactory.tint_glb_body(custom, Color(paint_hex))
 		_hero_car = custom

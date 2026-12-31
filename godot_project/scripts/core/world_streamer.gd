@@ -217,17 +217,17 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 		_world_env.environment.background_mode = Environment.BG_SKY
 		_world_env.environment.sky = sky
 
-	var asphalt_tex: Texture2D = load("res://assets/textures/asphalt_road.jpg") as Texture2D
 	var sandstone_tex: Texture2D = load("res://assets/textures/jaipur_sandstone.jpg") as Texture2D
 	var sand_tex: Texture2D = load("res://assets/textures/goa_sand.jpg") as Texture2D
 	var tower_tex: ImageTexture = _build_tower_window_texture()
+	var asphalt_tex: ImageTexture = _build_wet_asphalt_texture()
 
 	_road_mat = StandardMaterial3D.new()
 	_road_mat.albedo_texture = asphalt_tex
-	_road_mat.albedo_color = Color("#5d6678")
-	_road_mat.roughness = 0.58
-	_road_mat.metallic = 0.12
-	_road_mat.uv1_scale = Vector3(2.0, 26.0, 1.0)
+	_road_mat.albedo_color = Color("#b8c4d8")
+	_road_mat.roughness = 0.24
+	_road_mat.metallic = 0.36
+	_road_mat.uv1_scale = Vector3(1.0, 14.0, 1.0)
 
 	var road := MeshInstance3D.new()
 	var road_mesh := PlaneMesh.new()
@@ -254,11 +254,14 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 	sidewalk_mat.roughness = 0.82
 
 	var curb_dark := StandardMaterial3D.new()
-	curb_dark.albedo_color = Color("#334155")
-	curb_dark.roughness = 0.72
+	curb_dark.albedo_color = Color("#dc2626")
+	curb_dark.roughness = 0.42
+	curb_dark.emission_enabled = true
+	curb_dark.emission = Color("#7f1d1d")
+	curb_dark.emission_energy_multiplier = 0.25
 	var curb_light := StandardMaterial3D.new()
-	curb_light.albedo_color = Color("#f1f5f9")
-	curb_light.roughness = 0.65
+	curb_light.albedo_color = Color("#f8fafc")
+	curb_light.roughness = 0.48
 
 	var reflect_mat := StandardMaterial3D.new()
 	reflect_mat.albedo_color = Color("#ffb703")
@@ -544,7 +547,28 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 						rf.position = Vector3(sx * (GameData.ROAD_HALF_WIDTH + 0.44), 0.72, -2.0 - float(k) * 4.0)
 						root.add_child(rf)
 
-		# Modern arched streetlamps with glowing warm light halos
+		# Modern arched streetlamps + GRID Legends tall racing banners + sponsor barrier boards
+		var banner_mats: Array[StandardMaterial3D] = []
+		for b_hex in ["#e11d48", "#2563eb", "#f59e0b", "#10b981"]:
+			var bm := StandardMaterial3D.new()
+			bm.albedo_color = Color(b_hex)
+			bm.roughness = 0.36
+			bm.emission_enabled = true
+			bm.emission = Color(b_hex)
+			bm.emission_energy_multiplier = 0.32
+			banner_mats.append(bm)
+
+		var sponsor_mesh := BoxMesh.new()
+		sponsor_mesh.size = Vector3(0.18, 0.56, 7.6)
+		var vflag_mesh := BoxMesh.new()
+		vflag_mesh.size = Vector3(0.08, 4.4, 0.92)
+		var flag_pole_m := CylinderMesh.new()
+		flag_pole_m.top_radius = 0.055
+		flag_pole_m.bottom_radius = 0.075
+		flag_pole_m.height = 6.2
+		var penn_mesh := BoxMesh.new()
+		penn_mesh.size = Vector3(0.55, 0.62, 0.06)
+
 		for side in [-1.0, 1.0]:
 			var s_f: float = float(side)
 			var lz: float = -10.0 if s_f < 0.0 else -28.0
@@ -569,6 +593,43 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 			halo.material_override = halo_mat
 			halo.position = Vector3(-s_f * 1.25, 3.45, 0.0)
 			pole.add_child(halo)
+
+			# Tall vertical motorsport festival flags on both sides
+			for fi in range(2):
+				var fz: float = -6.0 - float(fi) * 20.0
+				var fp := MeshInstance3D.new()
+				fp.mesh = flag_pole_m
+				fp.material_override = pole_mat
+				fp.position = Vector3(s_f * (GameData.ROAD_HALF_WIDTH + 1.15), 3.1, fz)
+				root.add_child(fp)
+				var vf := MeshInstance3D.new()
+				vf.mesh = vflag_mesh
+				vf.material_override = banner_mats[(i + fi + (0 if s_f < 0.0 else 2)) % banner_mats.size()]
+				vf.position = Vector3(-s_f * 0.48, 0.95, 0.0)
+				vf.rotation_degrees.y = s_f * 10.0
+				fp.add_child(vf)
+
+			# Vivid motorsport sponsor boards along trackside barriers
+			for si in range(3):
+				var sb_mi := MeshInstance3D.new()
+				sb_mi.mesh = sponsor_mesh
+				sb_mi.material_override = banner_mats[(i + si + (1 if s_f > 0.0 else 0)) % banner_mats.size()]
+				sb_mi.position = Vector3(s_f * (GameData.ROAD_HALF_WIDTH + 0.62), 0.46, -6.0 - float(si) * 13.2)
+				root.add_child(sb_mi)
+
+		# Overhead colorful festival pennant bunting arching across the street (GRID Legends vibe!)
+		if i % 2 == 1:
+			var count_p: int = 11
+			for pi in range(count_p):
+				var t: float = float(pi) / float(count_p - 1)
+				var px: float = lerpf(-GameData.ROAD_HALF_WIDTH - 1.2, GameData.ROAD_HALF_WIDTH + 1.2, t)
+				var sag: float = sin(t * PI) * 1.15
+				var pm := MeshInstance3D.new()
+				pm.mesh = penn_mesh
+				pm.material_override = banner_mats[pi % banner_mats.size()]
+				pm.position = Vector3(px, 7.6 - sag, -18.0)
+				pm.rotation_degrees.z = 45.0
+				root.add_child(pm)
 
 		# Sleek modern illuminated overhead highway gantry every other chunk
 		var gantry_grp := Node3D.new()
@@ -1073,3 +1134,36 @@ func set_finish_arch_remaining(remaining_m: float) -> void:
 	else:
 		_finish_arch.visible = true
 		_finish_arch.position.z = -remaining_m
+
+
+func _build_wet_asphalt_texture() -> ImageTexture:
+	# Sleek 256x256 glossy wet racing tarmac with polished tire-track lanes,
+	# dark shoulder edges, and subtle reflective damp puddle patches.
+	var w: int = 256
+	var h: int = 256
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9182
+	for y in range(h):
+		var vy: float = float(y) / float(h)
+		var puddle_wave: float = sin(vy * TAU * 2.0) * 0.5 + 0.5
+		for x in range(w):
+			var u: float = float(x) / float(w)
+			# Darker shoulders & glossy tire tracks down the 3 lanes
+			var l1: float = exp(-pow((u - 0.19) * 14.0, 2.0)) + exp(-pow((u - 0.25) * 14.0, 2.0))
+			var l2: float = exp(-pow((u - 0.47) * 14.0, 2.0)) + exp(-pow((u - 0.53) * 14.0, 2.0))
+			var l3: float = exp(-pow((u - 0.75) * 14.0, 2.0)) + exp(-pow((u - 0.81) * 14.0, 2.0))
+			var track_shine: float = clampf((l1 + l2 + l3) * 0.18, 0.0, 0.24)
+			var grain: float = (rng.randf() - 0.5) * 0.045
+			var streak: float = sin(u * TAU * 18.0 + puddle_wave * 2.0) * 0.015
+			var damp: float = clampf(sin(u * 9.0 + vy * 12.56) * cos(u * 6.0 - vy * 6.28), 0.0, 1.0) * 0.12
+			var base_v: float = clampf(0.14 + track_shine * 0.45 + damp + grain + streak, 0.06, 0.48)
+			# Subtle cool sky tint inside wet streaks
+			var col := Color(
+				clampf(base_v * 0.90, 0.0, 1.0),
+				clampf(base_v * 0.98, 0.0, 1.0),
+				clampf(base_v * 1.16 + damp * 0.25, 0.0, 1.0)
+			)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
