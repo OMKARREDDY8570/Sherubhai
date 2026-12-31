@@ -17,6 +17,8 @@ var _world_env: WorldEnvironment
 var _stage: Node3D
 var _hero_data: Dictionary = {}
 var _hero_car: Node3D
+var _shadow_lion: MeshInstance3D
+var _shadow_car: MeshInstance3D
 var _turntable: Node3D
 var _turntable_ring_mat: StandardMaterial3D
 var _showcase_t: float = 0.0
@@ -160,20 +162,94 @@ func _setup_live_3d_stage() -> void:
 	_sun_light.shadow_enabled = false
 	_stage.add_child(_sun_light)
 
+	# Warm golden hero fill/rim light so Sheru Bhai & supercar pop with sculptural depth
+	var hero_fill := OmniLight3D.new()
+	hero_fill.position = Vector3(-0.3, 3.4, -1.2)
+	hero_fill.light_color = Color("#ffe7c2")
+	hero_fill.light_energy = 1.6
+	hero_fill.omni_range = 14.0
+	_stage.add_child(hero_fill)
+
 	_world = WorldStreamer.new()
 	_stage.add_child(_world)
 	_world.setup(_sun_light, _world_env)
 	_world.apply_biome_and_weather(GameData.selected_biome, GameData.selected_weather)
 
 	_build_turntable(_stage)
+	# Soft grounded contact shadows directly under Sheru Bhai & Hero Supercar
+	_shadow_lion = _make_contact_shadow(Vector3(-1.35, 0.015, -3.2), Vector2(1.45, 1.15), 0.56)
+	_shadow_car = _make_contact_shadow(Vector3(1.65, 0.015, -5.1), Vector2(3.15, 5.20), 0.62, -48.0)
+	_stage.add_child(_shadow_lion)
+	_stage.add_child(_shadow_car)
 	_spawn_hero_lion(_stage)
 	_spawn_car_by_id(str(SaveManager.data["selected_vehicle"]))
 
 	_camera = Camera3D.new()
-	_camera.fov = 54.0
-	_camera.position = Vector3(0.35, 2.35, 2.65)
-	_camera.look_at(Vector3(0.0, 1.45, -5.5), Vector3.UP)
+	_camera.fov = 52.0
+	_camera.position = Vector3(0.35, 2.28, 2.55)
+	_camera.look_at(Vector3(0.0, 1.38, -5.2), Vector3.UP)
 	_stage.add_child(_camera)
+
+
+func _make_contact_shadow(pos: Vector3, sz: Vector2, alpha: float = 0.58, yaw_deg: float = 0.0) -> MeshInstance3D:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.0, 0.0, 0.0, alpha))
+	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(0.5, 0.0)
+	gt.width = 128
+	gt.height = 128
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = gt
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var pm := PlaneMesh.new()
+	pm.size = sz
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees.y = yaw_deg
+	return mi
+
+
+func _make_scrim_rect(top_to_bottom: bool, max_alpha: float) -> TextureRect:
+	var grad := Gradient.new()
+	if top_to_bottom:
+		grad.set_color(0, Color(0.02, 0.05, 0.11, max_alpha))
+		grad.set_color(1, Color(0.02, 0.05, 0.11, 0.0))
+	else:
+		grad.set_color(0, Color(0.02, 0.05, 0.11, 0.0))
+		grad.set_color(1, Color(0.02, 0.05, 0.11, max_alpha))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0.0, 0.0)
+	gt.fill_to = Vector2(0.0, 1.0)
+	gt.width = 16
+	gt.height = 128
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+
+func _make_mini_icon(kind: String, col: Color, sz: float = 20.0) -> GameIconButton:
+	var ic := GameIconButton.new()
+	ic.icon_kind = kind
+	ic.accent_color = col
+	ic.custom_minimum_size = Vector2(sz, sz)
+	ic.size = Vector2(sz, sz)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	ic.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	ic.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	ic.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
+	return ic
 
 
 func _build_turntable(parent: Node) -> void:
@@ -308,13 +384,11 @@ func _spawn_car_by_id(vid: String) -> void:
 		_hero_car = built["root"] as Node3D
 	var car_y: float = 0.17 if _showroom_open else 0.0
 	_hero_car.position = Vector3(1.65, car_y, -5.1)
-	_hero_car.rotation_degrees = Vector3(0.0, _car_spin_deg if _showroom_open else -28.0, 0.0)
+	_hero_car.rotation_degrees = Vector3(0.0, _car_spin_deg if _showroom_open else -48.0, 0.0)
 	_stage.add_child(_hero_car)
 	if _turntable_ring_mat:
 		var is_owned: bool = SaveManager.data["unlocked_vehicles"].has(vid)
-		var ring_col: Color = Color(paint_hex) if is_owned else UiTheme.COLOR_GOLD
-		if not is_owned:
-			ring_col = UiTheme.COLOR_RED
+		var ring_col: Color = Color(paint_hex) if is_owned else UiTheme.COLOR_RED
 		_turntable_ring_mat.albedo_color = ring_col
 		_turntable_ring_mat.emission = ring_col
 
@@ -325,123 +399,148 @@ func _setup_arcade_hud() -> void:
 	_home_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home_hud)
 
-	# TOP-LEFT: Sleek Circular Settings & Audio Toggle
-	var top_l := HBoxContainer.new()
-	top_l.position = Vector2(22, 18)
-	top_l.add_theme_constant_override("separation", 10)
-	_home_hud.add_child(top_l)
+	# Subtle cinematic top & bottom atmospheric scrims so HUD pops with crisp contrast
+	var top_scrim: TextureRect = _make_scrim_rect(true, 0.56)
+	top_scrim.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_scrim.offset_bottom = 132.0
+	_home_hud.add_child(top_scrim)
 
-	var gear_btn: GameIconButton = UiTheme.make_icon_button("gear", Vector2(54, 54), UiTheme.COLOR_TEXT, "", Color(0.08, 0.14, 0.28, 0.80), true)
-	gear_btn.pressed.connect(_open_settings)
-	top_l.add_child(gear_btn)
+	var bot_scrim: TextureRect = _make_scrim_rect(false, 0.62)
+	bot_scrim.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bot_scrim.offset_top = -148.0
+	_home_hud.add_child(bot_scrim)
 
-	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
-	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(54, 54), UiTheme.COLOR_GOLD, "", Color(0.08, 0.14, 0.28, 0.80), true)
-	_sound_btn.pressed.connect(_toggle_mute)
-	top_l.add_child(_sound_btn)
+	# TOP-LEFT: Hero Brand Badge over clean sunset sky (ZERO clash with right-side skyline!)
+	var brand_row := HBoxContainer.new()
+	brand_row.position = Vector2(22, 16)
+	brand_row.add_theme_constant_override("separation", 14)
+	brand_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_hud.add_child(brand_row)
 
-	# TOP-RIGHT: Sleek Frosted Pill Counters
+	var icon_tex: Texture2D = load("res://assets/ui/icon_512.png") as Texture2D
+	if icon_tex:
+		var ava_frame := PanelContainer.new()
+		var ava_sb := StyleBoxFlat.new()
+		ava_sb.bg_color = Color("#111827")
+		ava_sb.border_color = Color(1.0, 0.85, 0.42, 0.88)
+		ava_sb.set_border_width_all(2)
+		ava_sb.corner_detail = 10
+		ava_sb.set_corner_radius_all(18)
+		ava_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+		ava_sb.shadow_size = 14
+		ava_sb.content_margin_left = 2.0
+		ava_sb.content_margin_right = 2.0
+		ava_sb.content_margin_top = 2.0
+		ava_sb.content_margin_bottom = 2.0
+		ava_frame.add_theme_stylebox_override("panel", ava_sb)
+		ava_frame.custom_minimum_size = Vector2(62, 62)
+		ava_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ava_img := TextureRect.new()
+		ava_img.texture = icon_tex
+		ava_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ava_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ava_img.custom_minimum_size = Vector2(58, 58)
+		ava_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ava_frame.add_child(ava_img)
+		brand_row.add_child(ava_frame)
+
+	var title_v := VBoxContainer.new()
+	title_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_v.add_theme_constant_override("separation", -2)
+	title_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brand_row.add_child(title_v)
+
+	var h1 := Label.new()
+	h1.text = "SHERU BHAI"
+	h1.add_theme_font_size_override("font_size", 36)
+	h1.add_theme_color_override("font_color", Color.WHITE)
+	h1.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.65))
+	h1.add_theme_constant_override("shadow_offset_y", 3)
+	title_v.add_child(h1)
+
+	var sub := Label.new()
+	sub.text = "THE BILLIONAIRE RUSH"
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	sub.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.65))
+	sub.add_theme_constant_override("shadow_offset_y", 1)
+	title_v.add_child(sub)
+
+	# TOP-RIGHT: Unified Sleek Status Bar (Coin Icon + Coins | Trophy Icon + Best | Audio | Gear)
 	var top_r := HBoxContainer.new()
-	top_r.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	top_r.position = Vector2(-318, 18)
+	top_r.anchor_left = 1.0
+	top_r.anchor_right = 1.0
+	top_r.anchor_top = 0.0
+	top_r.anchor_bottom = 0.0
+	top_r.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_r.offset_right = -22.0
+	top_r.offset_top = 18.0
 	top_r.add_theme_constant_override("separation", 10)
 	_home_hud.add_child(top_r)
 
 	var coin_p := PanelContainer.new()
-	UiTheme.style_hud_panel(coin_p, UiTheme.COLOR_GOLD, 22, 18, 8)
+	UiTheme.style_hud_panel(coin_p, UiTheme.COLOR_GOLD, 999, 14, 7)
 	top_r.add_child(coin_p)
+	var coin_row := HBoxContainer.new()
+	coin_row.add_theme_constant_override("separation", 7)
+	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	coin_p.add_child(coin_row)
+	coin_row.add_child(_make_mini_icon("coin", UiTheme.COLOR_GOLD, 20.0))
 	_coins_lbl = Label.new()
-	_coins_lbl.add_theme_font_size_override("font_size", 17)
-	_coins_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
-	coin_p.add_child(_coins_lbl)
+	_coins_lbl.add_theme_font_size_override("font_size", 16)
+	_coins_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	coin_row.add_child(_coins_lbl)
 
 	var best_p := PanelContainer.new()
-	UiTheme.style_hud_panel(best_p, UiTheme.COLOR_CYAN, 22, 18, 8)
+	UiTheme.style_hud_panel(best_p, Color.WHITE, 999, 14, 7)
 	top_r.add_child(best_p)
+	var best_row := HBoxContainer.new()
+	best_row.add_theme_constant_override("separation", 7)
+	best_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	best_p.add_child(best_row)
+	best_row.add_child(_make_mini_icon("trophy", UiTheme.COLOR_CYAN, 19.0))
 	_best_lbl = Label.new()
-	_best_lbl.add_theme_font_size_override("font_size", 17)
-	_best_lbl.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
-	best_p.add_child(_best_lbl)
+	_best_lbl.add_theme_font_size_override("font_size", 16)
+	_best_lbl.add_theme_color_override("font_color", Color.WHITE)
+	best_row.add_child(_best_lbl)
 
-	# TOP-CENTER: Clean Modern Floating Title (soft drop shadow, no clunky cartoon outline!)
-	var logo_box := VBoxContainer.new()
-	logo_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	logo_box.position = Vector2(-240, 14)
-	logo_box.custom_minimum_size = Vector2(480, 92)
-	logo_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	logo_box.add_theme_constant_override("separation", -4)
-	logo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_home_hud.add_child(logo_box)
+	var is_muted: bool = bool(SaveManager.data["settings"]["muted"])
+	_sound_btn = UiTheme.make_icon_button("sound_off" if is_muted else "sound_on", Vector2(46, 46), UiTheme.COLOR_GOLD, "", Color(0.05, 0.09, 0.18, 0.72), true)
+	_sound_btn.pressed.connect(_toggle_mute)
+	top_r.add_child(_sound_btn)
 
-	var h1 := Label.new()
-	h1.text = "SHERU BHAI"
-	h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h1.add_theme_font_size_override("font_size", 48)
-	h1.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
-	h1.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.16, 0.72))
-	h1.add_theme_constant_override("outline_size", 3)
-	h1.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
-	h1.add_theme_constant_override("shadow_offset_y", 5)
-	logo_box.add_child(h1)
+	var gear_btn: GameIconButton = UiTheme.make_icon_button("gear", Vector2(46, 46), Color.WHITE, "", Color(0.05, 0.09, 0.18, 0.72), true)
+	gear_btn.pressed.connect(_open_settings)
+	top_r.add_child(gear_btn)
 
-	var sub := Label.new()
-	sub.text = "THE BILLIONAIRE RUSH"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 15)
-	sub.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
-	sub.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.65))
-	sub.add_theme_constant_override("shadow_offset_y", 2)
-	logo_box.add_child(sub)
-
-	# BOTTOM-LEFT: Sleek Modern Glass Icon Dock
-	var tabs := HBoxContainer.new()
-	tabs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	tabs.position = Vector2(20, -94)
-	tabs.add_theme_constant_override("separation", 10)
-	_home_hud.add_child(tabs)
-
-	var style_btn: GameIconButton = UiTheme.make_icon_button("style", Vector2(74, 74), UiTheme.COLOR_PURPLE, "STYLE", Color(0.18, 0.10, 0.34, 0.84), false)
-	style_btn.pressed.connect(_open_style_studio)
-	tabs.add_child(style_btn)
-
-	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(74, 74), UiTheme.COLOR_GOLD, "GARAGE", Color(0.14, 0.18, 0.30, 0.84), false)
-	garage_btn.pressed.connect(_open_showroom)
-	tabs.add_child(garage_btn)
-
-	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(74, 74), UiTheme.COLOR_CYAN, "WORLDS", Color(0.06, 0.18, 0.30, 0.84), false)
-	world_btn.pressed.connect(func(): _toggle_drawer("worlds"))
-	tabs.add_child(world_btn)
-
-	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(74, 74), UiTheme.COLOR_ORANGE, "MODES", Color(0.24, 0.12, 0.22, 0.84), false)
-	mode_btn.pressed.connect(func(): _toggle_drawer("modes"))
-	tabs.add_child(mode_btn)
-
-	_daily_btn = UiTheme.make_icon_button("gift", Vector2(74, 74), UiTheme.COLOR_PLAY_GREEN_LIGHT, "DAILY", Color(0.06, 0.24, 0.18, 0.84), false)
-	_daily_btn.pressed.connect(func():
-		var won_c: int = SaveManager.claim_daily()
-		if won_c > 0:
-			AudioManager.play_powerup()
-		_refresh_labels()
-	)
-	tabs.add_child(_daily_btn)
-
-	# TOP-RIGHT UNDER COUNTERS: Next Car Unlock Progress Goal (tap to preview car!)
+	# TOP-RIGHT UNDER HEADER: Compact Sleek Next Car Progress Pill (tap to preview car!)
 	var next_card := PanelContainer.new()
-	next_card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	next_card.position = Vector2(-286, 72)
-	next_card.custom_minimum_size = Vector2(264, 52)
-	UiTheme.style_hud_panel(next_card, UiTheme.COLOR_GOLD, 14, 12, 6)
+	next_card.anchor_left = 1.0
+	next_card.anchor_right = 1.0
+	next_card.anchor_top = 0.0
+	next_card.anchor_bottom = 0.0
+	next_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	next_card.offset_right = -22.0
+	next_card.offset_top = 74.0
+	next_card.custom_minimum_size = Vector2(268, 44)
+	UiTheme.style_hud_panel(next_card, UiTheme.COLOR_GOLD, 18, 14, 7)
 	_home_hud.add_child(next_card)
+	var next_h := HBoxContainer.new()
+	next_h.add_theme_constant_override("separation", 10)
+	next_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	next_card.add_child(next_h)
+	next_h.add_child(_make_mini_icon("garage", UiTheme.COLOR_GOLD, 22.0))
 	var next_v := VBoxContainer.new()
+	next_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next_v.add_theme_constant_override("separation", 4)
-	next_card.add_child(next_v)
+	next_h.add_child(next_v)
 	_home_next_lbl = Label.new()
 	_home_next_lbl.add_theme_font_size_override("font_size", 11)
-	_home_next_lbl.add_theme_color_override("font_color", UiTheme.COLOR_GOLD_LIGHT)
+	_home_next_lbl.add_theme_color_override("font_color", Color.WHITE)
 	next_v.add_child(_home_next_lbl)
 	_home_next_bar = ProgressBar.new()
 	_home_next_bar.max_value = 100.0
-	UiTheme.style_progress_bar(_home_next_bar, UiTheme.COLOR_GOLD, 6.0)
+	UiTheme.style_progress_bar(_home_next_bar, UiTheme.COLOR_GOLD, 5.0)
 	next_v.add_child(_home_next_bar)
 	_home_next_btn = Button.new()
 	_home_next_btn.flat = true
@@ -455,15 +554,50 @@ func _setup_arcade_hud() -> void:
 	)
 	next_card.add_child(_home_next_btn)
 
-	# BOTTOM-RIGHT: Modern Angled Emerald Racing PLAY CTA
+	# BOTTOM-LEFT: Sleek Modern Frosted Glass Squircle Dock
+	var tabs := HBoxContainer.new()
+	tabs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	tabs.position = Vector2(22, -98)
+	tabs.add_theme_constant_override("separation", 12)
+	_home_hud.add_child(tabs)
+
+	var style_btn: GameIconButton = UiTheme.make_icon_button("style", Vector2(76, 76), UiTheme.COLOR_PURPLE, "STYLE", Color(0.16, 0.09, 0.30, 0.72), false)
+	style_btn.pressed.connect(_open_style_studio)
+	tabs.add_child(style_btn)
+
+	var garage_btn: GameIconButton = UiTheme.make_icon_button("garage", Vector2(76, 76), UiTheme.COLOR_GOLD, "GARAGE", Color(0.16, 0.14, 0.24, 0.72), false)
+	garage_btn.pressed.connect(_open_showroom)
+	tabs.add_child(garage_btn)
+
+	var world_btn: GameIconButton = UiTheme.make_icon_button("globe", Vector2(76, 76), UiTheme.COLOR_CYAN, "WORLDS", Color(0.05, 0.16, 0.28, 0.72), false)
+	world_btn.pressed.connect(func(): _toggle_drawer("worlds"))
+	tabs.add_child(world_btn)
+
+	var mode_btn: GameIconButton = UiTheme.make_icon_button("flag", Vector2(76, 76), UiTheme.COLOR_ORANGE, "MODES", Color(0.22, 0.11, 0.16, 0.72), false)
+	mode_btn.pressed.connect(func(): _toggle_drawer("modes"))
+	tabs.add_child(mode_btn)
+
+	_daily_btn = UiTheme.make_icon_button("gift", Vector2(76, 76), UiTheme.COLOR_PLAY_GREEN_LIGHT, "DAILY", Color(0.05, 0.20, 0.16, 0.72), false)
+	_daily_btn.pressed.connect(func():
+		var won_c: int = SaveManager.claim_daily()
+		if won_c > 0:
+			AudioManager.play_powerup()
+		_refresh_labels()
+	)
+	tabs.add_child(_daily_btn)
+
+	# BOTTOM-RIGHT: Glossy Luminous Emerald Capsule PLAY Button with inline Play Triangle
 	_play_btn = Button.new()
-	_play_btn.text = "PLAY"
-	_play_btn.custom_minimum_size = Vector2(226, 78)
+	_play_btn.text = "   PLAY"
+	_play_btn.custom_minimum_size = Vector2(228, 76)
 	_play_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_play_btn.position = Vector2(-248, -100)
-	UiTheme.style_play_button(_play_btn, 30)
+	_play_btn.position = Vector2(-250, -98)
+	UiTheme.style_play_button(_play_btn, 28)
 	_play_btn.pressed.connect(_on_play_pressed)
 	_home_hud.add_child(_play_btn)
+	var play_ico: GameIconButton = _make_mini_icon("play", Color.WHITE, 26.0)
+	play_ico.position = Vector2(36, 25)
+	_play_btn.add_child(play_ico)
 
 	# Right Slide-In Glass Drawer for Style / Worlds / Modes
 	_drawer_panel = PanelContainer.new()
@@ -757,6 +891,10 @@ func _open_showroom_at(idx: int) -> void:
 	_turntable.position = Vector3(1.65, 0.02, -5.1)
 	_turntable.scale = Vector3.ONE
 	_turntable.visible = true
+	if _shadow_lion:
+		_shadow_lion.visible = false
+	if _shadow_car:
+		_shadow_car.visible = false
 	if _hero_data.has("root"):
 		var hr: Node3D = _hero_data["root"] as Node3D
 		if hr:
@@ -771,6 +909,10 @@ func _close_showroom() -> void:
 	_showroom_hud.visible = false
 	_home_hud.visible = true
 	_turntable.visible = false
+	if _shadow_lion:
+		_shadow_lion.visible = true
+	if _shadow_car:
+		_shadow_car.visible = true
 	if _hero_data.has("root"):
 		var hr: Node3D = _hero_data["root"] as Node3D
 		if hr:
@@ -993,6 +1135,10 @@ func _open_style_studio() -> void:
 	_style_hud.visible = true
 	if _hero_car:
 		_hero_car.visible = false
+	if _shadow_car:
+		_shadow_car.visible = false
+	if _shadow_lion:
+		_shadow_lion.visible = false
 	_turntable.position = Vector3(-1.35, 0.02, -3.2)
 	_turntable.scale = Vector3(0.62, 1.0, 0.62)
 	_turntable.visible = true
@@ -1006,6 +1152,10 @@ func _close_style_studio() -> void:
 	_home_hud.visible = true
 	_turntable.visible = false
 	_turntable.scale = Vector3.ONE
+	if _shadow_car:
+		_shadow_car.visible = true
+	if _shadow_lion:
+		_shadow_lion.visible = true
 	if _hero_car:
 		_hero_car.visible = true
 	_spawn_hero_lion(_stage)
@@ -1502,7 +1652,7 @@ func _process(delta: float) -> void:
 			_camera.position.z = lerpf(_camera.position.z, 2.65, smooth)
 			_camera.look_at(Vector3(look_x, 1.48, -5.0), Vector3.UP)
 		if _hero_car:
-			_hero_car.rotation_degrees.y = lerpf(_hero_car.rotation_degrees.y, -28.0, smooth)
+			_hero_car.rotation_degrees.y = lerpf(_hero_car.rotation_degrees.y, -48.0, smooth)
 		if _hero_data.has("root"):
 			var hroot: Node3D = _hero_data["root"] as Node3D
 			if hroot:

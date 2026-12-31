@@ -31,102 +31,146 @@ var _horizon_dunes: Node3D
 
 
 func _build_tower_window_texture() -> ImageTexture:
-	var w: int = 128
-	var h: int = 256
+	# Sleek high-res 256x512 modern glass-curtain skyscraper facade (no chunky 90s squares!)
+	var w: int = 256
+	var h: int = 512
 	var img: Image = Image.create(w, h, false, Image.FORMAT_RGB8)
-	img.fill(Color("#13223d"))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4207
-	var rows: int = 18
-	var cols: int = 8
+	var rows: int = 34
+	var cols: int = 16
 	var cell_w: int = int(floor(float(w) / float(cols)))
 	var cell_h: int = int(floor(float(h) / float(rows)))
+
+	# Vertical sky-reflection gradient across glass facade
+	for py in range(h):
+		var vt: float = float(py) / float(h)
+		var base_c := Color(
+			lerpf(0.06, 0.14, vt),
+			lerpf(0.10, 0.21, vt),
+			lerpf(0.19, 0.34, vt)
+		)
+		for px in range(w):
+			img.set_pixel(px, py, base_c)
+
 	for ry in range(rows):
-		var floor_lit: float = rng.randf()
+		var floor_lit_prob: float = rng.randf()
+		var strip_mode: bool = (rng.randf() < 0.28)
+		var y0: int = ry * cell_h + 4
+		var y1: int = mini(h, (ry + 1) * cell_h - 4)
 		for cx in range(cols):
 			var roll: float = rng.randf()
-			var pane_col: Color = Color("#1e365c")
-			if floor_lit > 0.25 and roll > 0.48:
-				var warm_roll: float = rng.randf()
-				if warm_roll < 0.62:
-					pane_col = Color("#ffde80")
-				elif warm_roll < 0.88:
-					pane_col = Color("#8fe8ff")
+			var vt: float = float(ry) / float(rows)
+			var pane_col := Color(
+				lerpf(0.12, 0.28, vt),
+				lerpf(0.20, 0.38, vt),
+				lerpf(0.34, 0.54, vt)
+			)
+			var is_lit: bool = false
+			if strip_mode and floor_lit_prob > 0.35 and roll > 0.25:
+				is_lit = true
+			elif floor_lit_prob > 0.45 and roll > 0.72:
+				is_lit = true
+			if is_lit:
+				var tone: float = rng.randf()
+				if tone < 0.52:
+					pane_col = Color("#f6d28b")
+				elif tone < 0.80:
+					pane_col = Color("#9fd8f5")
 				else:
-					pane_col = Color("#ffd0aa")
-			elif roll > 0.35:
-				pane_col = Color("#4d6d96")
-			var y0: int = ry * cell_h + 2
-			var y1: int = mini(h, (ry + 1) * cell_h - 3)
+					pane_col = Color("#ffd9b8")
+			elif roll > 0.52:
+				# Subtle diagonal sky sheen pane
+				pane_col = pane_col.lightened(0.18)
 			var x0: int = cx * cell_w + 2
-			var x1: int = mini(w, (cx + 1) * cell_w - 3)
+			var x1: int = mini(w, (cx + 1) * cell_w - 2)
 			for py in range(y0, y1):
+				var grad_row: float = 0.88 + 0.16 * (1.0 - float(py - y0) / maxf(1.0, float(y1 - y0)))
+				var c_draw := Color(
+					clampf(pane_col.r * grad_row, 0.0, 1.0),
+					clampf(pane_col.g * grad_row, 0.0, 1.0),
+					clampf(pane_col.b * grad_row, 0.0, 1.0)
+				)
 				for px in range(x0, x1):
-					img.set_pixel(px, py, pane_col)
+					img.set_pixel(px, py, c_draw)
 	return ImageTexture.create_from_image(img)
 
 
 func _build_palm(trunk_mat: StandardMaterial3D, leaf_mat: StandardMaterial3D, coconut_mat: StandardMaterial3D, scale_f: float, lean_deg: float) -> Node3D:
 	var palm := Node3D.new()
-	var seg_h: float = 2.4 * scale_f
+	var seg_h: float = 2.0 * scale_f
 	var seg_m := CylinderMesh.new()
-	seg_m.top_radius = 0.16 * scale_f
-	seg_m.bottom_radius = 0.24 * scale_f
+	seg_m.top_radius = 0.17 * scale_f
+	seg_m.bottom_radius = 0.27 * scale_f
 	seg_m.height = seg_h
-	seg_m.radial_segments = 8
+	seg_m.radial_segments = 10
 
 	var cur_x: float = 0.0
 	var cur_y: float = 0.0
-	var cur_ang: float = lean_deg * 0.45
-	for s in range(3):
+	var cur_ang: float = lean_deg * 0.38
+	for s in range(4):
 		var seg := MeshInstance3D.new()
 		seg.mesh = seg_m
 		seg.material_override = trunk_mat
 		var rad_ang: float = deg_to_rad(cur_ang)
 		seg.position = Vector3(cur_x + sin(rad_ang) * seg_h * 0.5, cur_y + cos(rad_ang) * seg_h * 0.5, 0.0)
 		seg.rotation_degrees.z = -cur_ang
-		var t_sc: float = 1.0 - float(s) * 0.16
+		var t_sc: float = 1.0 - float(s) * 0.12
 		seg.scale = Vector3(t_sc, 1.0, t_sc)
 		palm.add_child(seg)
-		cur_x += sin(rad_ang) * seg_h * 0.96
-		cur_y += cos(rad_ang) * seg_h * 0.96
-		cur_ang += lean_deg * 0.52
+		cur_x += sin(rad_ang) * seg_h * 0.94
+		cur_y += cos(rad_ang) * seg_h * 0.94
+		cur_ang += lean_deg * 0.42
 
 	# Crown coconuts
 	var coco_m := SphereMesh.new()
-	coco_m.radius = 0.20 * scale_f
-	coco_m.radial_segments = 8
+	coco_m.radius = 0.22 * scale_f
+	coco_m.radial_segments = 10
 	coco_m.rings = 6
 	for k in range(3):
 		var ca: float = float(k) * TAU / 3.0
 		var coco := MeshInstance3D.new()
 		coco.mesh = coco_m
 		coco.material_override = coconut_mat
-		coco.position = Vector3(cur_x + cos(ca) * 0.24 * scale_f, cur_y - 0.18 * scale_f, sin(ca) * 0.24 * scale_f)
+		coco.position = Vector3(cur_x + cos(ca) * 0.24 * scale_f, cur_y - 0.16 * scale_f, sin(ca) * 0.24 * scale_f)
 		palm.add_child(coco)
 
-	# Double-ring arching palm frond canopy (reads super lush!)
-	var frond_inner := BoxMesh.new()
-	frond_inner.size = Vector3(0.58 * scale_f, 0.09 * scale_f, 2.3 * scale_f)
-	var frond_outer := BoxMesh.new()
-	frond_outer.size = Vector3(0.38 * scale_f, 0.07 * scale_f, 1.9 * scale_f)
-	for f in range(8):
-		var yaw: float = float(f) * TAU / 8.0
+	# Lush wide curved 3-segment drooping palm canopy (10 fronds!)
+	var f_base := SphereMesh.new()
+	f_base.radius = 0.42 * scale_f
+	f_base.height = 0.14 * scale_f
+	f_base.radial_segments = 8
+	f_base.rings = 4
+	for f in range(10):
+		var yaw: float = float(f) * TAU / 10.0 + (0.15 if f % 2 == 1 else 0.0)
 		var arm := Node3D.new()
-		arm.position = Vector3(cur_x, cur_y, 0.0)
+		arm.position = Vector3(cur_x, cur_y + 0.05 * scale_f, 0.0)
 		arm.rotation.y = yaw
-		var f1 := MeshInstance3D.new()
-		f1.mesh = frond_inner
-		f1.material_override = leaf_mat
-		f1.position = Vector3(0.0, 0.24 * scale_f, 1.05 * scale_f)
-		f1.rotation_degrees.x = -16.0 if f % 2 == 0 else -4.0
-		arm.add_child(f1)
-		var f2 := MeshInstance3D.new()
-		f2.mesh = frond_outer
-		f2.material_override = leaf_mat
-		f2.position = Vector3(0.0, -0.05 * scale_f if f % 2 == 0 else -0.35 * scale_f, 2.55 * scale_f)
-		f2.rotation_degrees.x = 28.0 if f % 2 == 0 else 42.0
-		arm.add_child(f2)
+		var high_row: bool = (f % 2 == 0)
+
+		var seg1 := MeshInstance3D.new()
+		seg1.mesh = f_base
+		seg1.material_override = leaf_mat
+		seg1.scale = Vector3(1.15, 1.0, 2.55)
+		seg1.position = Vector3(0.0, (0.34 if high_row else 0.10) * scale_f, 0.92 * scale_f)
+		seg1.rotation_degrees.x = -24.0 if high_row else -6.0
+		arm.add_child(seg1)
+
+		var seg2 := MeshInstance3D.new()
+		seg2.mesh = f_base
+		seg2.material_override = leaf_mat
+		seg2.scale = Vector3(1.32, 0.9, 2.85)
+		seg2.position = Vector3(0.0, (0.36 if high_row else -0.14) * scale_f, 2.28 * scale_f)
+		seg2.rotation_degrees.x = 12.0 if high_row else 28.0
+		arm.add_child(seg2)
+
+		var seg3 := MeshInstance3D.new()
+		seg3.mesh = f_base
+		seg3.material_override = leaf_mat
+		seg3.scale = Vector3(0.75, 0.7, 2.35)
+		seg3.position = Vector3(0.0, (-0.18 if high_row else -0.82) * scale_f, 3.45 * scale_f)
+		seg3.rotation_degrees.x = 46.0 if high_row else 58.0
+		arm.add_child(seg3)
 		palm.add_child(arm)
 	return palm
 
@@ -343,16 +387,16 @@ func setup(sun: DirectionalLight3D, env: WorldEnvironment) -> void:
 	bld_mat.albedo_texture = tower_tex
 	bld_mat.emission_enabled = true
 	bld_mat.emission_texture = tower_tex
-	bld_mat.emission_energy_multiplier = 0.85
-	bld_mat.roughness = 0.24
-	bld_mat.metallic = 0.42
+	bld_mat.emission_energy_multiplier = 0.34
+	bld_mat.roughness = 0.20
+	bld_mat.metallic = 0.62
 
 	var bld_glass := StandardMaterial3D.new()
 	bld_glass.albedo_texture = tower_tex
-	bld_glass.albedo_color = Color("#9fd8ff")
+	bld_glass.albedo_color = Color("#8ecae6")
 	bld_glass.emission_enabled = true
 	bld_glass.emission_texture = tower_tex
-	bld_glass.emission_energy_multiplier = 0.65
+	bld_glass.emission_energy_multiplier = 0.26
 	bld_glass.roughness = 0.14
 	bld_glass.metallic = 0.68
 
@@ -986,17 +1030,17 @@ func apply_biome_and_weather(biome_id: String, weather_id: String) -> void:
 			_road_mat.metallic = 0.10
 			_ocean_mat.albedo_color = Color("#06b6d4")
 		else:
-			# Crisp vibrant Golden Hour Sunset (royal indigo zenith -> radiant gold horizon)
-			_sky_mat.sky_top_color = Color("#1e3a8a")
-			_sky_mat.sky_horizon_color = Color("#ffa84c")
-			_sky_mat.ground_horizon_color = Color("#ea7e44")
-			env.fog_light_color = Color("#e89258")
-			env.fog_density = 0.0017
-			_sun_light.light_color = Color("#ffd58f")
-			_sun_light.light_energy = 1.92
-			_road_mat.roughness = 0.48
-			_road_mat.metallic = 0.18
-			_ocean_mat.albedo_color = Color("#0284c7")
+			# Rich cinematic Golden Hour Sunset (deep twilight indigo -> warm coral amber haze)
+			_sky_mat.sky_top_color = Color("#132357")
+			_sky_mat.sky_horizon_color = Color("#ff9c54")
+			_sky_mat.ground_horizon_color = Color("#c86b4a")
+			env.fog_light_color = Color("#d88663")
+			env.fog_density = 0.0022
+			_sun_light.light_color = Color("#ffd99e")
+			_sun_light.light_energy = 1.85
+			_road_mat.roughness = 0.42
+			_road_mat.metallic = 0.22
+			_ocean_mat.albedo_color = Color("#0c4a6e")
 
 
 func update_stream(distance_m: float) -> void:
