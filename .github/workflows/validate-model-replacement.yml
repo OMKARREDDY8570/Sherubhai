@@ -36,7 +36,7 @@ jobs:
           raw = subprocess.check_output([
               "git", "diff", "--name-status", "--no-renames", base, head
           ], text=True)
-          changes = [line.split("\\t", 1) for line in raw.splitlines() if line.strip()]
+          changes = [line.split("\t", 1) for line in raw.splitlines() if line.strip()]
 
           if not changes:
               sys.exit("FAIL: No changed files found.")
