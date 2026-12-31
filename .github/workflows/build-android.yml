@@ -3,7 +3,7 @@ name: Build Android APK & Play Store AAB
 on:
   push:
     tags: [ 'v*.*.*' ]
-    branches: [ '**' ]
+    branches: [ main ]
   workflow_dispatch: # Lets you click "Run workflow" manually inside GitHub Actions!
 
 jobs:
@@ -34,16 +34,14 @@ jobs:
           ROOT_TEMPLATES="/root/.local/share/godot/export_templates/4.3.stable"
           mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
 
-          # GitHub Actions overrides HOME=/github/home, so mirror templates from /root if present
           if [ ! -f "$TEMPLATES_DIR/android_debug.apk" ] && [ -f "$ROOT_TEMPLATES/android_debug.apk" ]; then
             rm -rf "$TEMPLATES_DIR"
             ln -s "$ROOT_TEMPLATES" "$TEMPLATES_DIR"
             echo "Linked Godot 4.3 export templates from $ROOT_TEMPLATES -> $TEMPLATES_DIR"
           fi
 
-          # Fallback: download official 4.3-stable templates if still missing
           if [ ! -f "$TEMPLATES_DIR/android_debug.apk" ]; then
-            echo "Downloading Godot 4.3-stable export templates..."
+            echo "Downloading Godot 4.3-stable templates..."
             TMP_TPZ="/tmp/godot_templates.tpz"
             curl -fsSL -o "$TMP_TPZ" "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
             mkdir -p "$TEMPLATES_DIR"
@@ -53,7 +51,6 @@ jobs:
           fi
           ls -lh "$TEMPLATES_DIR/android_debug.apk"
 
-          # Locate Java SDK (JDK 17)
           JAVA_PATH="${JAVA_HOME:-}"
           if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/java" ]; then
             if command -v java >/dev/null 2>&1; then
@@ -62,10 +59,7 @@ jobs:
           fi
           if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/javac" ]; then
             for cand in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/default-java; do
-              if [ -x "$cand/bin/javac" ]; then
-                JAVA_PATH="$cand"
-                break
-              fi
+              if [ -x "$cand/bin/javac" ]; then JAVA_PATH="$cand"; break; fi
             done
           fi
           if [ -z "$JAVA_PATH" ] || [ ! -x "$JAVA_PATH/bin/javac" ]; then
@@ -74,17 +68,12 @@ jobs:
           fi
           echo "Using JAVA_HOME=$JAVA_PATH"
 
-          # Locate Android SDK
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           for cand in "$SDK_PATH" /usr/lib/android-sdk /android-sdk /opt/android-sdk /root/android-sdk /root/Android/Sdk; do
-            if [ -n "$cand" ] && [ -d "$cand" ]; then
-              SDK_PATH="$cand"
-              break
-            fi
+            if [ -n "$cand" ] && [ -d "$cand" ]; then SDK_PATH="$cand"; break; fi
           done
           echo "Using ANDROID_SDK=$SDK_PATH"
 
-          # Ensure debug keystore exists
           DEBUG_KS="/root/.android/debug.keystore"
           if [ ! -f "$DEBUG_KS" ]; then
             DEBUG_KS="$HOME/.android/debug.keystore"
@@ -99,7 +88,6 @@ jobs:
           fi
           echo "Using DEBUG_KEYSTORE=$DEBUG_KS"
 
-          # Write Godot 4.3 editor settings so headless exports see JDK, SDK & debug keystore
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -111,7 +99,6 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-          # Also mirror into /root/.config/godot if HOME differs and /root is writable
           if [ "$HOME" != "/root" ]; then
             mkdir -p /root/.config/godot || true
             cp "$HOME/.config/godot/editor_settings-4.3.tres" /root/.config/godot/editor_settings-4.3.tres || true
@@ -133,13 +120,11 @@ jobs:
 
       - name: Import Godot Project Assets (Headless)
         working-directory: godot_project
-        run: |
-          godot --headless --import --quit
+        run: godot --headless --import --quit
 
       - name: Export Installable Android APK (Debug / Testing)
         working-directory: godot_project
-        run: |
-          godot --headless --verbose --export-debug "Android APK" build/android/sheru-bhai-rush.apk
+        run: godot --headless --verbose --export-debug "Android APK" build/android/sheru-bhai-rush.apk
 
       - name: Install Android Build Template (for AAB Gradle Export)
         if: steps.keystore.outputs.has_keystore == 'true'
@@ -168,8 +153,7 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         working-directory: godot_project
-        run: |
-          godot --headless --verbose --export-release "Android AAB" build/android/sheru-bhai-rush.aab
+        run: godot --headless --verbose --export-release "Android AAB" build/android/sheru-bhai-rush.aab
 
       - name: Upload Downloadable Android APK & AAB Artifacts
         uses: actions/upload-artifact@v4
